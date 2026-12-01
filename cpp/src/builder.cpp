@@ -93,7 +93,7 @@ built_plan build_plan(const cache_request& request, const tensoracle_network_bui
     if (!network) throw std::runtime_error("TensorRT failed to create a network");
     const char* message = nullptr;
     auto status = callback.build(callback.context, network.get(), weights.get(), &message);
-    if (status != TENSORACLE_SUCCESS) throw tensoracle::error(status, message ? message : "network callback failed without a message");
+    if (status != TENSORACLE_SUCCESS) throw tensoracle::detail::status_error(status, message ? message : "network callback failed without a message");
     for (int32_t i = 0; i < network->getNbOutputs(); ++i)
         require(!network->getOutput(i)->isShapeTensor(), std::string("shape inference output is not supported: ") + network->getOutput(i)->getName());
     auto config = configure_builder(*builder, request);

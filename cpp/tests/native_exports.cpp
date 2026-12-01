@@ -11,15 +11,15 @@ TEST_CASE("Native library exports and constant bytes are inspected without loadi
     REQUIRE(names.count("getCreators") == 1);
     REQUIRE(names.count("tensoracle_test_constant") == 1);
     REQUIRE(tensoracle::detail::exported_data(bytes,"tensoracle_test_constant",4)==std::string("\1\2\0\4",4));
-    REQUIRE_THROWS_AS(tensoracle::detail::exported_data(bytes,"absent",4),tensoracle::error);
+    REQUIRE_THROWS_AS(tensoracle::detail::exported_data(bytes,"absent",4),tensoracle::detail::status_error);
 #if defined(_WIN32)
     // PE exports have an address but no declared constant size.
     REQUIRE(tensoracle::detail::exported_data(bytes,"tensoracle_test_constant",3)==std::string("\1\2\0",3));
-    REQUIRE_THROWS_AS(tensoracle::detail::exported_data(bytes,"tensoracle_test_constant"),tensoracle::error);
+    REQUIRE_THROWS_AS(tensoracle::detail::exported_data(bytes,"tensoracle_test_constant"),tensoracle::detail::status_error);
 #else
-    REQUIRE_THROWS_AS(tensoracle::detail::exported_data(bytes,"tensoracle_test_constant",3),tensoracle::error);
+    REQUIRE_THROWS_AS(tensoracle::detail::exported_data(bytes,"tensoracle_test_constant",3),tensoracle::detail::status_error);
 #endif
-    REQUIRE_THROWS_AS(tensoracle::detail::native_exports(bytes.substr(0,32)),tensoracle::error);
+    REQUIRE_THROWS_AS(tensoracle::detail::native_exports(bytes.substr(0,32)),tensoracle::detail::status_error);
 }
 
 TEST_CASE("PE named exports and constants are inspected without executing a DLL", "[SP-TENSORACLE-004]") {
@@ -33,7 +33,7 @@ TEST_CASE("PE named exports and constants are inspected without executing a DLL"
     bytes.replace(0x250,25,"tensoracle_bundle_sha256\0",25); bytes.replace(0x280,5,"abcd\0",5);
     REQUIRE(tensoracle::detail::native_exports(bytes)==std::set<std::string>{"tensoracle_bundle_sha256"});
     REQUIRE(tensoracle::detail::exported_data(bytes,"tensoracle_bundle_sha256",5)==std::string("abcd\0",5));
-    REQUIRE_THROWS_AS(tensoracle::detail::exported_data(bytes,"tensoracle_bundle_sha256"),tensoracle::error);
+    REQUIRE_THROWS_AS(tensoracle::detail::exported_data(bytes,"tensoracle_bundle_sha256"),tensoracle::detail::status_error);
     put(0x98+112,0,4);
     REQUIRE(tensoracle::detail::native_exports(bytes).empty());
 }

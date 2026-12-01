@@ -1,5 +1,5 @@
 #pragma once
-#include <tensoracle/tensoracle.hpp>
+#include "error.hpp"
 #include <cstdint>
 #include <map>
 #include <set>
@@ -8,7 +8,7 @@
 namespace tensoracle::detail {
 namespace native_detail {
 [[noreturn]] inline void invalid(const std::string& message) {
-    throw tensoracle::error(TENSORACLE_INVALID_ARGUMENT,message.c_str());
+    throw status_error(TENSORACLE_INVALID_ARGUMENT,message.c_str());
 }
 inline void require(bool value,const std::string& message) { if(!value) invalid(message); }
 inline uint64_t number(const std::string& bytes,uint64_t offset,size_t count) {

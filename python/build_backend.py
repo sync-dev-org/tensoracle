@@ -16,13 +16,35 @@ from setuptools_scm import get_version
 get_requires_for_build_sdist = native_build.get_requires_for_build_sdist
 
 
+def _sources():
+    project = Path(__file__).resolve().parent
+    source_archive = (project / "PKG-INFO").is_file()
+    repository = project if source_archive else project.parent
+    return project, repository, source_archive
+
+
+_PROJECT_FILES = (
+    "pyproject.toml",
+    "uv.lock",
+    "tach.toml",
+    "build_backend.py",
+    "CMakeLists.txt",
+    "bindings.cpp",
+    "cubin_bindings.cpp",
+    "src",
+    "tests",
+)
+_SHARED_FILES = ("README.md", "LICENSE", "cpp", "docs", "examples", "mkdocs.yml", ".gitignore")
+
+
 @contextmanager
 def _prepared(config_settings):
     prepare = runpy.run_path(str(Path.cwd() / "cpp/conan/prepare.py"))
     with tempfile.TemporaryDirectory(prefix="tensoracle-wheel-") as directory:
         output = Path(directory)
-        prepare["install"](output / "conan", wheel=True)
-        activated = prepare["environment"](output / "conan")
+        conan = output / "conan"
+        prepare["install"](conan, wheel=True)
+        activated = prepare["environment"](conan)
         previous = dict(os.environ)
         try:
             os.environ.clear()
@@ -36,9 +58,7 @@ def _prepared(config_settings):
             settings = dict(config_settings or {})
             settings.update(
                 {
-                    "cmake.define.CMAKE_TOOLCHAIN_FILE": str(
-                        output / "conan/conan_toolchain.cmake"
-                    ),
+                    "cmake.define.CMAKE_TOOLCHAIN_FILE": str(conan / "conan_toolchain.cmake"),
                     "cmake.define.CMAKE_MAKE_PROGRAM": ninja,
                     "build-dir": str(output / "native"),
                 }
@@ -50,8 +70,15 @@ def _prepared(config_settings):
 
 
 def _requirements(hook, config_settings):
-    with _source_tree(), _prepared(config_settings) as settings:
-        return hook(settings)
+    previous = os.environ.get("SKBUILD_WHEEL_CMAKE")
+    try:
+        os.environ["SKBUILD_WHEEL_CMAKE"] = "false"
+        return hook(config_settings)
+    finally:
+        if previous is None:
+            os.environ.pop("SKBUILD_WHEEL_CMAKE", None)
+        else:
+            os.environ["SKBUILD_WHEEL_CMAKE"] = previous
 
 
 def get_requires_for_build_wheel(config_settings=None):
@@ -63,12 +90,9 @@ def get_requires_for_build_editable(config_settings=None):
 
 
 @contextmanager
-def _source_tree(*, editable=False, include_recipes=False):
-    project = Path(__file__).resolve().parent
-    source_archive = (project / "PKG-INFO").is_file()
-    repository = project if source_archive else project.parent
-    shared = ("README.md", "LICENSE", "cpp", "docs", "examples", "mkdocs.yml", ".gitignore")
-    for name in shared:
+def _source_tree(*, editable=False):
+    project, repository, source_archive = _sources()
+    for name in _SHARED_FILES:
         if not (repository / name).exists():
             raise FileNotFoundError(f"Required build source is missing: {repository / name}")
     version = get_version(
@@ -89,20 +113,8 @@ def _source_tree(*, editable=False, include_recipes=False):
         with tempfile.TemporaryDirectory(prefix="tensoracle-build-") as directory:
             staged = Path(directory)
             for base, names in (
-                (
-                    project,
-                    (
-                        "pyproject.toml",
-                        "uv.lock",
-                        "build_backend.py",
-                        "CMakeLists.txt",
-                        "bindings.cpp",
-                        "cubin_bindings.cpp",
-                        "src",
-                        "tests",
-                    ),
-                ),
-                (repository, shared),
+                (project, _PROJECT_FILES),
+                (repository, _SHARED_FILES),
             ):
                 for name in names:
                     source, destination = base / name, staged / name
@@ -114,15 +126,14 @@ def _source_tree(*, editable=False, include_recipes=False):
                         )
                     else:
                         shutil.copyfile(source, destination)
-            if include_recipes:
-                recipe_tools = runpy.run_path(str(repository / "cpp/conan/recipes.py"))
-                cache = os.environ.get("TENSORACLE_CONAN_CACHE")
-                cache_args = ["--core-conf", f"core.cache:storage_path={cache}"] if cache else []
-                recipe_tools["copy_recipes"](
-                    repository / "cpp/conan",
-                    staged / "cpp/conan/recipes",
-                    cache_args=cache_args,
-                )
+            recipe_tools = runpy.run_path(str(repository / "cpp/conan/recipes.py"))
+            cache = os.environ.get("TENSORACLE_CONAN_CACHE")
+            cache_args = ["--core-conf", f"core.cache:storage_path={cache}"] if cache else []
+            recipe_tools["copy_recipes"](
+                repository / "cpp/conan",
+                staged / "cpp/conan/recipes",
+                cache_args=cache_args,
+            )
             if editable:
                 # Source redirects must survive deletion of the staging directory.
                 settings = staged / "pyproject.toml"
@@ -154,17 +165,11 @@ def _source_tree(*, editable=False, include_recipes=False):
 def _call(hook, directory, config_settings=None, metadata_directory=None, *, editable=False):
     output = str(Path(directory).resolve())
     metadata = str(Path(metadata_directory).resolve()) if metadata_directory else None
-    with _source_tree(
-        editable=editable,
-        include_recipes=hook
-        in (native_build.build_sdist, native_build.build_wheel, native_build.build_editable),
-    ):
+    with _source_tree(editable=editable):
         if hook == native_build.build_sdist:
             return hook(output, config_settings)
         with _prepared(config_settings) as settings:
-            if hook in (native_build.build_wheel, native_build.build_editable):
-                return hook(output, settings, metadata)
-            return hook(output, settings)
+            return hook(output, settings, metadata)
 
 
 def build_sdist(sdist_directory, config_settings=None):
@@ -182,16 +187,6 @@ def build_editable(wheel_directory, config_settings=None, metadata_directory=Non
         config_settings,
         metadata_directory,
         editable=True,
-    )
-
-
-def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
-    return _call(native_build.prepare_metadata_for_build_wheel, metadata_directory, config_settings)
-
-
-def prepare_metadata_for_build_editable(metadata_directory, config_settings=None):
-    return _call(
-        native_build.prepare_metadata_for_build_editable, metadata_directory, config_settings
     )
 
 

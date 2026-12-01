@@ -1,7 +1,7 @@
 include("${CMAKE_CURRENT_LIST_DIR}/runtime.cmake")
 find_package(Catch2 3.16.1 EXACT CONFIG REQUIRED)
 
-add_executable(tensoracle_abi_test abi.cpp comparison.cpp)
+add_executable(tensoracle_abi_test abi.cpp comparison.cpp binary16.cpp)
 target_link_libraries(tensoracle_abi_test PRIVATE tensoracle::tensoracle Catch2::Catch2WithMain)
 include(Catch)
 catch_discover_tests(tensoracle_abi_test DL_PATHS ${_tensoracle_test_dl_paths} ADD_TAGS_AS_LABELS PROPERTIES
@@ -14,7 +14,7 @@ target_compile_options(tensoracle_c_consumer PRIVATE
 target_link_libraries(tensoracle_c_consumer PRIVATE tensoracle::tensoracle)
 add_test(NAME "C callers use the ABI without C++ headers" COMMAND tensoracle_c_consumer)
 set_tests_properties("C callers use the ABI without C++ headers" PROPERTIES
-    ${_tensoracle_test_properties} LABELS "SP-TENSORACLE-014;SP-TENSORACLE-056;SP-TENSORACLE-061")
+    ${_tensoracle_test_properties} LABELS "SP-TENSORACLE-014;SP-TENSORACLE-056;SP-TENSORACLE-061;SP-TENSORACLE-085")
 
 add_test(NAME "Installed SDK builds a separate C++ application"
     COMMAND "${CMAKE_COMMAND}"
@@ -29,10 +29,10 @@ add_test(NAME "Installed SDK builds a separate C++ application"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/installed.cmake")
 set_tests_properties("Installed SDK builds a separate C++ application" PROPERTIES
     ${_tensoracle_test_properties}
-    LABELS "SP-TENSORACLE-014;SP-TENSORACLE-021;SP-TENSORACLE-055;SP-TENSORACLE-057;SP-TENSORACLE-065" TIMEOUT 60)
+    LABELS "SP-TENSORACLE-014;SP-TENSORACLE-021;SP-TENSORACLE-055;SP-TENSORACLE-057;SP-TENSORACLE-065;SP-TENSORACLE-085" TIMEOUT 60)
 if(NOT BUILD_SHARED_LIBS)
     set_tests_properties("Installed SDK builds a separate C++ application" PROPERTIES
-        LABELS "SP-TENSORACLE-014;SP-TENSORACLE-021;SP-TENSORACLE-055;SP-TENSORACLE-073;SP-TENSORACLE-074")
+        LABELS "SP-TENSORACLE-014;SP-TENSORACLE-021;SP-TENSORACLE-055;SP-TENSORACLE-073;SP-TENSORACLE-074;SP-TENSORACLE-085")
 endif()
 
 add_executable(tensoracle_execution_test execution.cpp)

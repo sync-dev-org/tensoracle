@@ -1,7 +1,7 @@
 #include "cache.hpp"
 #include "engine_internal.hpp"
 #include "path.hpp"
-#include <tensoracle/plugins.hpp>
+#include <tensoracle/plugins.h>
 #include <cuda.h>
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -49,7 +49,7 @@ std::vector<int64_t> dimensions(const nvinfer1::Dims& value) {
     throw engine_io_error("TensorRT engine tensor '" + name + "' " + field + " differs: observed="
         + observed.dump() + ", expected=" + expected.dump() + "; path=" + path_utf8(path));
 }
-void validate_io(const engine_handle& engine, const fs::path& path, const cache_request& request) {
+void validate_io(const engine_owner& engine, const fs::path& path, const cache_request& request) {
     auto& native = *engine.get()->state->engine;
     std::map<std::string, const tensor_spec*> expected;
     std::set<std::string> actual;
@@ -99,10 +99,10 @@ void validate_io(const engine_handle& engine, const fs::path& path, const cache_
         if (observed != expected_range) mismatch(path, input.name, "profile range", observed, expected_range);
     }
 }
-engine_handle open_plan(const std::vector<uint8_t>& plan, const fs::path& path, const cache_request& request) {
-    engine_handle result;
+engine_owner open_plan(const std::vector<uint8_t>& plan, const fs::path& path, const cache_request& request) {
+    engine_owner result;
     try { result = deserialize_engine(plan); }
-    catch (const tensoracle::error& failure) {
+    catch (const status_error& failure) {
         if (failure.status() == TENSORACLE_CORRUPT_ENGINE)
             throw corrupt_engine_error(std::string(failure.what()) + "; path=" + path_utf8(path));
         throw;
@@ -154,8 +154,28 @@ json gpu_identity() {
 cached_engine open_cached_engine(const cache_request& request, const std::function<built_plan()>& build) {
     std::vector<std::string> paths;
     for (const auto& path : request.plugins) paths.push_back(path_utf8(path));
-    auto plugins = tensoracle::register_libraries(paths);
-    auto version = tensoracle::tensorrt_version();
+    std::vector<const char*> borrowed;
+    for (const auto& path : paths) borrowed.push_back(path.c_str());
+    tensoracle_plugin_libraries* registered = nullptr;
+    tensoracle_error* diagnostic = nullptr;
+    auto status = tensoracle_register_libraries(borrowed.data(), borrowed.size(), &registered, &diagnostic);
+    std::unique_ptr<tensoracle_plugin_libraries, decltype(&tensoracle_plugin_libraries_destroy)>
+        libraries(registered, tensoracle_plugin_libraries_destroy);
+    check_status(status, diagnostic);
+    size_t count = 0;
+    status = tensoracle_plugin_libraries_count(libraries.get(), &count, &diagnostic);
+    check_status(status, diagnostic);
+    std::vector<std::string> plugins;
+    plugins.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+        const char* digest = nullptr;
+        status = tensoracle_plugin_libraries_digest(libraries.get(), i, &digest, &diagnostic);
+        check_status(status, diagnostic);
+        plugins.emplace_back(digest);
+    }
+    tensoracle_version version{sizeof(version), 0, 0, 0};
+    status = tensoracle_get_tensorrt_version(&version, &diagnostic);
+    check_status(status, diagnostic);
     auto version_text = std::to_string(version.major) + "." + std::to_string(version.minor) + "." + std::to_string(version.patch);
 #if defined(_WIN32)
     auto conditions = make_conditions(request, plugins, gpu_identity(), version_text, "Windows", "x86_64");

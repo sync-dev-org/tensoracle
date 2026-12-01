@@ -6,6 +6,26 @@
 extern "C" {
 #endif
 typedef struct tensoracle_weights tensoracle_weights;
+
+typedef struct tensoracle_binary16_report {
+    size_t struct_size;
+    size_t overflow_count;  /* Finite inputs that became infinity. */
+    size_t underflow_count; /* Nonzero inputs that became zero. */
+} tensoracle_binary16_report;
+/* Convert count contiguous IEEE binary32 values to binary16 bit patterns using
+ * roundTiesToEven, without CUDA. Overflow produces signed infinity; underflow
+ * produces a subnormal or signed zero. NaNs retain their sign and high payload
+ * bits and become quiet NaNs. The caller decides whether to reject lost range.
+ * Initialize report->struct_size; only complete report fields are written and
+ * unknown trailing bytes are preserved, as with other C ABI outputs.
+ * report is required, including for count == 0. Empty input permits NULL input
+ * and output, writes no output elements, and reports zero counts. Invalid
+ * arguments leave output and report unchanged. error follows the optional
+ * owned-diagnostic contract in tensoracle.h. */
+TENSORACLE_API tensoracle_status tensoracle_binary32_to_binary16(
+    const float* input, size_t count, uint16_t* output,
+    tensoracle_binary16_report* report, tensoracle_error** error) TENSORACLE_NOEXCEPT;
+
 /* Views into safetensors. For owned weights, all names, shapes and values
  * remain valid until weights_destroy. For borrowed callback weights, they
  * remain valid until the outer open_engine call returns, including after the

@@ -1,6 +1,7 @@
 #include "cache.hpp"
 #include "test_platform.hpp"
 #include <tensoracle/cache.hpp>
+#include <tensoracle/engine.hpp>
 int probe(int argc, const std::vector<std::string>& argv) {
     if (argc == 4 && argv[1] == "--list") {
         try {
@@ -22,7 +23,8 @@ int probe(int argc, const std::vector<std::string>& argv) {
             request.optimization_level = 0;
             auto engine = open_cached_engine(request, []() -> built_plan { throw std::runtime_error("cached graph called"); });
             if (engine.path != std::filesystem::u8path(argv[3])) return 5;
-            return engine.engine.create_execution().get_tensor_shape("result") == std::vector<int64_t>{3, 2} ? 0 : 6;
+            tensoracle::engine_handle owner(engine.engine.release());
+            return owner.create_execution().get_tensor_shape("result") == std::vector<int64_t>{3, 2} ? 0 : 6;
         } catch (const std::exception& failure) { std::fprintf(stderr, "%s\n", failure.what()); return 4; }
     }
     if (argc != 3) return 2;

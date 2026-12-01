@@ -1,0 +1,138 @@
+# SP-TENSORACLE-082: Python adapters use the compiled C++ API binding.
+source_roots = ["src", "tests"]
+root_module = "forbid"
+ignore_type_checking_imports = false
+forbid_circular_dependencies = true
+
+[[modules]]
+path = "tensoracle"
+depends_on = ["tensoracle._comparison"]
+
+[[modules]]
+path = "tensoracle._comparison"
+depends_on = ["tensoracle._native"]
+
+[[modules]]
+path = "tensoracle.bundle"
+depends_on = ["tensoracle._native"]
+
+[[modules]]
+path = "tensoracle.producer"
+depends_on = ["tensoracle._native"]
+
+[[modules]]
+path = "tensoracle._cli"
+depends_on = ["tensoracle._native"]
+
+[[modules]]
+path = "tensoracle.convert"
+depends_on = []
+
+[[modules]]
+path = "tensoracle._native"
+depends_on = []
+
+# Verification files have one product owner or are unowned. Tach's `paths`
+# expands to separate import modules, so ownership uses interface visibility.
+# Missing depends_on permits other modules' public interfaces, not their internals.
+# SP-TENSORACLE-082: Python package verification.
+[[modules]]
+paths = [
+    "test_bundle",
+    "test_cache_cli",
+    "test_comparison",
+    "test_convert",
+    "test_producer",
+    "test_public_api",
+]
+
+# SP-TENSORACLE-082: compiled Python adapter verification.
+[[modules]]
+paths = ["test_comparison_binding", "test_native", "test_windows_dll"]
+
+# SP-TENSORACLE-082: core verification.
+[[modules]]
+paths = [
+    "test_cache_compatibility",
+    "test_cpp_core",
+    "test_module_boundaries",
+    "test_static_sdk",
+]
+
+# SP-TENSORACLE-082: cubin plugin component verification.
+[[modules]]
+paths = [
+    "test_cmake_cuda",
+    "test_cmake_plugin",
+    "test_embedded_plugin",
+    "test_example_plugin",
+    "test_plugin_io",
+]
+
+# No product owner: shared fixtures, development scripts and distribution tools.
+# No private interface is visible to these modules.
+[[modules]]
+paths = [
+    "conftest",
+    "native_build",
+    "test_build_backend",
+    "test_build_distributions",
+    "test_conan",
+    "test_cpp_test_runtime",
+    "test_distribution",
+    "test_native_install",
+    "test_prepare",
+    "test_recipe_acquisition",
+    "test_tensorrt_recipe",
+    "test_windows_distributions",
+]
+
+[[interfaces]]
+from = ['^tensoracle$']
+expose = ['^OutputComparison$', '^compare_outputs$']
+
+[[interfaces]]
+from = ['^tensoracle\._comparison$']
+expose = ['^OutputComparison$', '^compare_outputs$']
+
+[[interfaces]]
+from = ['^tensoracle\.bundle$']
+expose = ['^BundleError$', '^CorruptCubinError$', '^CubinArchitectureError$', '^MissingCubinError$', '^PluginBundleMismatchError$', '^bundle_sha256$', '^cubin_sm$', '^inspect_bundle$', '^inspect_wheel$']
+
+[[interfaces]]
+from = ['^tensoracle\.producer$']
+expose = ['^KernelSpec$', '^compile_bundle$']
+
+[[interfaces]]
+from = ['^tensoracle\.convert$']
+expose = ['^pth_to_safetensors$']
+
+[[interfaces]]
+from = ['^tensoracle\._cli$']
+expose = ['^main$']
+
+[[interfaces]]
+from = ['^tensoracle\._native$']
+expose = ['^[^_][A-Za-z0-9_]*$']
+
+# Python-package tests can inspect only Python-package internals. The compiled
+# adapter remains a separate owner even though its import path is nested below it.
+[[interfaces]]
+from = ['^tensoracle$', '^tensoracle\.(_comparison|bundle|producer|convert|_cli)$']
+expose = ['.*']
+visibility = [
+    "test_bundle",
+    "test_cache_cli",
+    "test_comparison",
+    "test_convert",
+    "test_producer",
+    "test_public_api",
+]
+
+[[interfaces]]
+from = ['^tensoracle\._native$']
+expose = ['.*']
+visibility = ["test_comparison_binding", "test_native", "test_windows_dll"]
+
+[rules]
+unused_ignore_directives = "error"

@@ -265,7 +265,7 @@ TEST_CASE("Scratch operations reject missing handles and clear outputs without C
 
 TEST_CASE("Engine scratch size is positive and stable across queries and executions", "[SP-TENSORACLE-068][gpu]") {
     device_context context;
-    auto engine = tensoracle::detail::deserialize_engine(scratch_plan());
+    tensoracle::engine_handle engine(tensoracle::detail::deserialize_engine(scratch_plan()).release());
     auto size = engine.scratch_size();
     REQUIRE(size > 0);
     size_t queried = 0;
@@ -280,7 +280,7 @@ TEST_CASE("Engine scratch size is positive and stable across queries and executi
 
 TEST_CASE("Executions reject missing or undersized caller scratch without returning a handle", "[SP-TENSORACLE-068][SP-TENSORACLE-056][gpu]") {
     device_context context;
-    auto engine = tensoracle::detail::deserialize_engine(scratch_plan());
+    tensoracle::engine_handle engine(tensoracle::detail::deserialize_engine(scratch_plan()).release());
     auto size = engine.scratch_size();
     REQUIRE(size > 0);
     device_memory memory(size);
@@ -314,7 +314,7 @@ TEST_CASE("Executions reject missing or undersized caller scratch without return
 
 TEST_CASE("Two executions sharing caller scratch match ordinary execution on one stream", "[SP-TENSORACLE-068][SP-TENSORACLE-012][gpu]") {
     device_context context;
-    auto engine = tensoracle::detail::deserialize_engine(scratch_plan());
+    tensoracle::engine_handle engine(tensoracle::detail::deserialize_engine(scratch_plan()).release());
     auto size = engine.scratch_size();
     REQUIRE(size > 0);
     device_memory memory(size);
@@ -346,7 +346,7 @@ TEST_CASE("Two executions sharing caller scratch match ordinary execution on one
 
 TEST_CASE("Sharing one scratch allocation uses less device memory than ordinary executions", "[SP-TENSORACLE-068][gpu]") {
     device_context context;
-    auto engine = tensoracle::detail::deserialize_engine(scratch_plan());
+    tensoracle::engine_handle engine(tensoracle::detail::deserialize_engine(scratch_plan()).release());
     auto size = engine.scratch_size();
     REQUIRE(size > 0);
     { auto warm = engine.create_execution(); }
@@ -379,7 +379,7 @@ TEST_CASE("Sharing one scratch allocation uses less device memory than ordinary 
 
 TEST_CASE("Enqueue with caller scratch captures and replays on a caller CUDA Graph", "[SP-TENSORACLE-068][SP-TENSORACLE-028][gpu]") {
     device_context context;
-    auto engine = tensoracle::detail::deserialize_engine(scratch_plan());
+    tensoracle::engine_handle engine(tensoracle::detail::deserialize_engine(scratch_plan()).release());
     auto size = engine.scratch_size();
     REQUIRE(size > 0);
     device_memory memory(size);
@@ -420,7 +420,7 @@ TEST_CASE("TensorRT-only dtypes stay outside CPU output comparison", "[SP-TENSOR
 TEST_CASE("Fixed and point profiles run on caller streams and retain their engine", "[SP-TENSORACLE-012][gpu]") {
     device_context context;
     for (bool point : {false, true}) {
-        auto engine = tensoracle::detail::deserialize_engine(sum_plan(false, point));
+        tensoracle::engine_handle engine(tensoracle::detail::deserialize_engine(sum_plan(false, point)).release());
         REQUIRE(engine.tensor_count() == 3);
         REQUIRE(engine.tensor_name(0) == "left");
         auto execution = engine.create_execution();
@@ -452,7 +452,7 @@ TEST_CASE("Fixed and point profiles run on caller streams and retain their engin
 
 TEST_CASE("Ranged inputs require complete valid shapes and independent executions", "[SP-TENSORACLE-007][SP-TENSORACLE-012][gpu]") {
     device_context context;
-    auto engine = tensoracle::detail::deserialize_engine(sum_plan(true));
+    tensoracle::engine_handle engine(tensoracle::detail::deserialize_engine(sum_plan(true)).release());
     auto first = engine.create_execution();
     auto second = engine.create_execution();
     REQUIRE_THROWS_AS(first.get_tensor_shape("result"), tensoracle::error);
@@ -485,13 +485,13 @@ TEST_CASE("Ranged inputs require complete valid shapes and independent execution
 
 TEST_CASE("Data dependent outputs are rejected before enqueue", "[SP-TENSORACLE-012][gpu]") {
     device_context context;
-    auto engine = tensoracle::detail::deserialize_engine(sum_plan(false, false, true));
+    tensoracle::engine_handle engine(tensoracle::detail::deserialize_engine(sum_plan(false, false, true)).release());
     REQUIRE_THROWS_AS(engine.create_execution(), tensoracle::error);
 }
 
 TEST_CASE("Shape inference outputs are rejected before creating an execution context", "[SP-TENSORACLE-012][gpu]") {
     device_context context;
-    auto engine = tensoracle::detail::deserialize_engine(sum_plan(true, false, false, 1));
+    tensoracle::engine_handle engine(tensoracle::detail::deserialize_engine(sum_plan(true, false, false, 1)).release());
     REQUIRE(engine.get()->state->engine->isShapeInferenceIO("dimensions"));
     tensoracle_execution* execution = nullptr;
     tensoracle_error* diagnostic = nullptr;
@@ -501,7 +501,7 @@ TEST_CASE("Shape inference outputs are rejected before creating an execution con
     REQUIRE(status == TENSORACLE_INVALID_ARGUMENT);
     REQUIRE(execution == nullptr);
     REQUIRE(error);
-    auto ordinary = tensoracle::detail::deserialize_engine(sum_plan(true, false, false, 2));
+    tensoracle::engine_handle ordinary(tensoracle::detail::deserialize_engine(sum_plan(true, false, false, 2)).release());
     REQUIRE_FALSE(ordinary.get()->state->engine->isShapeInferenceIO("dimensions"));
     auto supported = ordinary.create_execution();
     supported.set_input_shapes({{"left", {3, 2}}, {"right", {3, 2}}});
@@ -510,7 +510,7 @@ TEST_CASE("Shape inference outputs are rejected before creating an execution con
 
 TEST_CASE("One enqueue captures and replays with new inputs on caller graphs", "[SP-TENSORACLE-028][gpu]") {
     device_context context;
-    auto engine = tensoracle::detail::deserialize_engine(sum_plan(true));
+    tensoracle::engine_handle engine(tensoracle::detail::deserialize_engine(sum_plan(true)).release());
     for (int rows : {2, 5}) {
         auto execution = engine.create_execution();
         execution.set_input_shapes({{"left", {rows, 2}}, {"right", {rows, 2}}});
@@ -574,7 +574,8 @@ TEST_CASE("Cached engines reuse across processes validate IO and touch only succ
     REQUIRE(reused.path == first.path);
     REQUIRE(builds == 1);
     REQUIRE(fs::last_write_time(first.path) > old);
-    auto execution = reused.engine.create_execution();
+    tensoracle::engine_handle reused_handle(reused.engine.release());
+    auto execution = reused_handle.create_execution();
     buffers values;
     values.inputs(3, 2);
     execution.enqueue(values.addresses(), values.stream);
@@ -590,7 +591,8 @@ TEST_CASE("Cached engines reuse across processes validate IO and touch only succ
         REQUIRE(denied_timestamp_calls == 1);
         REQUIRE(readonly.path == first.path);
         REQUIRE(fs::last_write_time(first.path) == old);
-        auto run = readonly.engine.create_execution();
+        tensoracle::engine_handle readonly_handle(readonly.engine.release());
+        auto run = readonly_handle.create_execution();
         values.inputs(3, 4); run.enqueue(values.addresses(), values.stream); values.check(3, 4);
         REQUIRE(builds == 1);
     }

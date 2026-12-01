@@ -58,3 +58,7 @@ TENSORACLE_2.5 {
         tensoracle_register_embedded_plugins;
         tensoracle_inspect_embedded_bundle;
 } TENSORACLE_2.2;
+TENSORACLE_2.8 {
+    global:
+        tensoracle_binary32_to_binary16;
+} TENSORACLE_2.5;

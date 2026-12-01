@@ -1,0 +1,104 @@
+# SP-TENSORACLE-082: ports and adapters around the C ABI.
+requirement = "SP-TENSORACLE-082"
+# Source archives put the two binding sources beside pyproject.toml.
+source_globs = ["cpp/include/**/*", "cpp/src/**/*", "cpp/tests/**/*", "python/*.cpp", "python/tests/**/*", "tests/**/*", "bindings.cpp", "cubin_bindings.cpp"]
+include_roots = ["cpp/include", "cpp/src", "cpp/tests", "python/tests/native", "tests/native"]
+external_headers = ["NvInfer*.h"]
+exceptions = []
+
+[modules.abi]
+paths = ["cpp/include/tensoracle/*.h"]
+public = ["cpp/include/tensoracle/*.h"]
+depends_on = []
+
+[modules.api]
+paths = ["cpp/include/tensoracle/*.hpp"]
+exclude = ["cpp/include/tensoracle/cubin_plugin.hpp"]
+public = ["cpp/include/tensoracle/*.hpp"]
+depends_on = ["abi"]
+
+[modules.core]
+paths = ["cpp/src/*"]
+exclude = ["cpp/src/cubin_plugin.cpp", "cpp/src/sha256.hpp"]
+public = []
+depends_on = ["abi", "sha256"]
+
+[modules.cubin_plugin]
+paths = ["cpp/include/tensoracle/cubin_plugin.hpp", "cpp/src/cubin_plugin.cpp"]
+public = ["cpp/include/tensoracle/cubin_plugin.hpp"]
+depends_on = ["sha256"]
+
+[modules.sha256]
+paths = ["cpp/src/sha256.hpp"]
+public = ["cpp/src/sha256.hpp"]
+depends_on = []
+
+[modules.native]
+paths = ["python/bindings.cpp", "python/cubin_bindings.cpp", "bindings.cpp", "cubin_bindings.cpp"]
+public = []
+depends_on = ["api"]
+
+# SP-TENSORACLE-082: each verification file has one product owner or is unowned.
+# Owned files may use that product's internals; all other product headers must
+# be public. Verification uses do not add dependencies between product modules.
+[verification]
+abi = [
+    "cpp/tests/abi.cpp",
+    "cpp/tests/c_consumer.c",
+    "cpp/tests/static_consumer/main.c",
+    "cpp/tests/static_consumer/main.cpp",
+]
+api = [
+    "cpp/tests/binary16.cpp",
+    "cpp/tests/comparison.cpp",
+    "cpp/tests/consumer/main.cpp",
+]
+core = [
+    "cpp/tests/builder.cpp",
+    "cpp/tests/builder_probe.cpp",
+    "cpp/tests/cache.cpp",
+    "cpp/tests/cache_lock.cpp",
+    "cpp/tests/cache_management.cpp",
+    "cpp/tests/cache_probe.cpp",
+    "cpp/tests/cubin.cpp",
+    "cpp/tests/driver_failures.cpp",
+    "cpp/tests/embedded_plugin/hardlink_probe.cpp",
+    "cpp/tests/embedded_plugin/load_relative.cpp",
+    "cpp/tests/embedded_plugin/main.cpp",
+    "cpp/tests/embedded_plugin/model.cpp",
+    "cpp/tests/execution.cpp",
+    "cpp/tests/file_lock_probe.cpp",
+    "cpp/tests/native_exports.cpp",
+    "cpp/tests/plugins.cpp",
+    "cpp/tests/precision.cpp",
+    "cpp/tests/weights.cpp",
+    "cpp/tests/windows_module_identity.cpp",
+    "python/tests/native/cache/compatibility.cpp",
+    "python/tests/native/cache/writer.cpp",
+    "tests/native/cache/compatibility.cpp",
+    "tests/native/cache/writer.cpp",
+]
+cubin_plugin = [
+    "cpp/tests/core.cpp",
+    "python/tests/cubin_io/check.cpp",
+    "tests/cubin_io/check.cpp",
+]
+sha256 = ["cpp/tests/utilities.cpp"]
+native = ["python/tests/native/dll_consumer/consumer.cpp", "tests/native/dll_consumer/consumer.cpp"]
+# Shared fixtures and tool stand-ins inspect no product internals. Tests may
+# share these helpers; production must never include verification code.
+unowned = [
+    "cpp/tests/builder_fixture.hpp",
+    "cpp/tests/concurrent_builder.hpp",
+    "cpp/tests/native_exports_fixture.cpp",
+    "cpp/tests/old_ptxas.cpp",
+    "cpp/tests/plugin_fixture.cpp",
+    "cpp/tests/registration_fixture.cpp",
+    "cpp/tests/static_consumer/fixture.h",
+    "cpp/tests/static_consumer/fixture.cpp",
+    "cpp/tests/test_channel.hpp",
+    "cpp/tests/test_platform.hpp",
+    "cpp/tests/windows_boundaries.hpp",
+    "python/tests/native/export.h",
+    "tests/native/export.h",
+]

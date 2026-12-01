@@ -22,6 +22,12 @@
 }
 
 int main() {
+    // SP-TENSORACLE-085: the installed SDK exposes the header-only C++ wrapper.
+    const float input[]{1.f, -0.f, 65520.f};
+    std::uint16_t output[3]{};
+    auto report = tensoracle::to_binary16(input, 3, output);
+    if (output[0] != 0x3c00 || output[1] != 0x8000 || output[2] != 0x7c00 ||
+        report.overflow_count != 1 || report.underflow_count != 0) return 3;
     tensoracle::check_version();
     auto own = tensoracle::version();
     auto trt = tensoracle::tensorrt_version();

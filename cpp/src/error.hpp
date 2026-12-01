@@ -1,14 +1,34 @@
 #pragma once
 
 
-#include <tensoracle/tensoracle.hpp>
+#include <tensoracle/tensoracle.h>
 
 #include <exception>
+#include <memory>
 #include <new>
 #include <stdexcept>
 #include <system_error>
 
 namespace tensoracle::detail {
+
+class status_error : public std::runtime_error {
+public:
+    status_error(tensoracle_status status, const char* message)
+        : std::runtime_error(message), status_(status) {}
+    tensoracle_status status() const noexcept { return status_; }
+private:
+    tensoracle_status status_;
+};
+
+// Consume a diagnostic before propagating a C ABI failure within core.
+inline void check_status(tensoracle_status status, tensoracle_error* diagnostic) {
+    std::unique_ptr<tensoracle_error, decltype(&tensoracle_error_destroy)>
+        owner(diagnostic, tensoracle_error_destroy);
+    if (status == TENSORACLE_SUCCESS) return;
+    const char* message = "tensoracle operation failed without a diagnostic";
+    if (diagnostic) (void)tensoracle_error_message(diagnostic, &message, nullptr);
+    throw status_error(status, message);
+}
 
 tensoracle_status fail(tensoracle_status status, const char* message,
                       tensoracle_error** error) noexcept;
@@ -22,7 +42,7 @@ tensoracle_status guard(tensoracle_error** error, Operation&& operation) noexcep
     if (error) *error = nullptr;
     try {
         return operation();
-    } catch (const tensoracle::error& e) {
+    } catch (const status_error& e) {
         return fail(e.status(), e.what(), error);
     } catch (const std::bad_alloc&) {
         return fail(TENSORACLE_OUT_OF_MEMORY, "tensoracle allocation failed", error);

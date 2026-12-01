@@ -46,7 +46,7 @@ message(STATUS "TensorRT SDK from Conan: ${TENSORACLE_TENSORRT_INCLUDE}; ${TENSO
 add_library(tensoracle src/abi.cpp src/error.cpp src/bundle.cpp src/producer.cpp src/comparison.cpp)
 target_sources(tensoracle PRIVATE src/engine.cpp src/cache.cpp src/plugins.cpp src/cache_open.cpp)
 target_sources(tensoracle PRIVATE src/cache_management.cpp src/cache_management_internal.cpp)
-target_sources(tensoracle PRIVATE src/builder.cpp src/safetensors.cpp)
+target_sources(tensoracle PRIVATE src/builder.cpp src/safetensors.cpp src/binary16.cpp)
 if(NOT WIN32)
     find_package(Threads REQUIRED)
     target_link_libraries(tensoracle PRIVATE Threads::Threads)

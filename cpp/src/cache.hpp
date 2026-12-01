@@ -1,19 +1,21 @@
 #pragma once
 #include <nlohmann/json.hpp>
-#include <tensoracle/engine.hpp>
+#include "engine_owner.hpp"
+#include "error.hpp"
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <vector>
 
 namespace tensoracle::detail {
-struct corrupt_engine_error : tensoracle::error {
-    explicit corrupt_engine_error(const std::string& message) : error(TENSORACLE_CORRUPT_ENGINE, message.c_str()) {}
+struct corrupt_engine_error : status_error {
+    explicit corrupt_engine_error(const std::string& message) : status_error(TENSORACLE_CORRUPT_ENGINE, message.c_str()) {}
 };
-struct engine_condition_error : tensoracle::error {
-    explicit engine_condition_error(const std::string& message) : error(TENSORACLE_ENGINE_CONDITION_MISMATCH, message.c_str()) {}
+struct engine_condition_error : status_error {
+    explicit engine_condition_error(const std::string& message) : status_error(TENSORACLE_ENGINE_CONDITION_MISMATCH, message.c_str()) {}
 };
-struct engine_io_error : tensoracle::error {
-    explicit engine_io_error(const std::string& message) : error(TENSORACLE_ENGINE_IO_MISMATCH, message.c_str()) {}
+struct engine_io_error : status_error {
+    explicit engine_io_error(const std::string& message) : status_error(TENSORACLE_ENGINE_IO_MISMATCH, message.c_str()) {}
 };
 struct input_range {
     std::string name;
@@ -50,7 +52,7 @@ struct built_plan {
     std::vector<std::string> shape_tensor_outputs;
 };
 struct cached_engine {
-    engine_handle engine;
+    engine_owner engine;
     std::filesystem::path path;
 };
 

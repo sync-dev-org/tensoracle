@@ -1,12 +1,13 @@
 #pragma once
 #include "structure.hpp"
 #include "path.hpp"
+#include "error.hpp"
 #include <cstring>
 #include <filesystem>
 #include <functional>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <tensoracle/cubin.hpp>
+#include <tensoracle/cubin.h>
 
 struct tensoracle_bundle_result {
     std::string manifest;
@@ -16,7 +17,7 @@ namespace tensoracle::detail {
 using json = nlohmann::json;
 namespace fs = std::filesystem;
 [[noreturn]] inline void reject(tensoracle_status code, const std::string &message) {
-    throw tensoracle::error(code, message.c_str());
+    throw status_error(code, message.c_str());
 }
 inline void require(bool condition, const std::string &message,
                     tensoracle_status code = TENSORACLE_BUNDLE_ERROR) {

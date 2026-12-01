@@ -197,7 +197,7 @@ tensoracle_bundle_result inspect(const std::string &text,
         std::string embedded;
         try {
             embedded = exported_data(*plugin, "tensoracle_bundle_sha256", 65);
-        } catch (tensoracle::error const &error) {
+        } catch (tensoracle::detail::status_error const &error) {
             reject(TENSORACLE_PLUGIN_BUNDLE_MISMATCH, error.what());
         }
         require(embedded == hash + std::string(1, '\0'), "plugin and cubin bundle differ",
@@ -207,7 +207,7 @@ tensoracle_bundle_result inspect(const std::string &text,
                 require(exported_data(*plugin, symbol, data.size()) == data,
                         "plugin embedded cubin differs: " + symbol,
                         TENSORACLE_PLUGIN_BUNDLE_MISMATCH);
-            } catch (tensoracle::error const &) {
+            } catch (tensoracle::detail::status_error const &) {
                 reject(TENSORACLE_PLUGIN_BUNDLE_MISMATCH,
                        "plugin embedded cubin differs or is absent: " + symbol);
             }

@@ -1,5 +1,6 @@
 #pragma once
-#include <tensoracle/engine.hpp>
+#include "engine_owner.hpp"
+#include "error.hpp"
 #include <NvInferRuntime.h>
 #include <memory>
 #include <string>
@@ -58,14 +59,14 @@ inline tensoracle_dtype public_dtype(nvinfer1::DataType value) {
     throw std::runtime_error("unrecognized TensorRT tensor dtype");
 }
 // Kept internal: public engine handles are returned only after cache/IO checks.
-inline engine_handle deserialize_engine(const std::vector<uint8_t>& plan) {
+inline engine_owner deserialize_engine(const std::vector<uint8_t>& plan) {
     if (plan.empty()) throw std::invalid_argument("serialized plan must not be empty");
     auto state = std::make_shared<engine_state>();
     state->runtime.reset(nvinfer1::createInferRuntime(process_engine_logger()));
     if (!state->runtime) throw std::runtime_error("TensorRT could not create a runtime");
     state->engine.reset(state->runtime->deserializeCudaEngine(plan.data(), plan.size()));
-    if (!state->engine) throw tensoracle::error(TENSORACLE_CORRUPT_ENGINE,
+    if (!state->engine) throw status_error(TENSORACLE_CORRUPT_ENGINE,
         "TensorRT could not deserialize engine; check plugin libraries and creators");
-    return engine_handle(new tensoracle_engine{std::move(state), {}});
+    return engine_owner(new tensoracle_engine{std::move(state), {}});
 }
 }

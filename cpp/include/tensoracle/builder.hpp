@@ -1,6 +1,8 @@
 #pragma once
 #include "builder.h"
 #include "engine.hpp"
+#include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <filesystem>
 #include <optional>
@@ -12,6 +14,16 @@
 
 namespace nvinfer1 { class INetworkDefinition; }
 namespace tensoracle {
+struct binary16_report { std::size_t overflow_count, underflow_count; };
+
+inline binary16_report to_binary16(const float* input, std::size_t count, std::uint16_t* output) {
+    tensoracle_binary16_report report{sizeof(report), 0, 0};
+    tensoracle_error* diagnostic = nullptr;
+    auto status = tensoracle_binary32_to_binary16(input, count, output, &report, &diagnostic);
+    check(status, diagnostic);
+    return {report.overflow_count, report.underflow_count};
+}
+
 class weights_view {
 public:
     explicit weights_view(const tensoracle_weights* value) : value_(value) {}

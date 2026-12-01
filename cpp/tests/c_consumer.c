@@ -76,6 +76,13 @@ cleanup:
 }
 
 int main(void) {
+    /* SP-TENSORACLE-085: binary16 conversion is callable from C11. */
+    const float input[] = {1.f, -0.f, 65520.f};
+    uint16_t output[3] = {0};
+    tensoracle_binary16_report half_report = {sizeof(half_report), 99, 99};
+    if (tensoracle_binary32_to_binary16(input, 3, output, &half_report, NULL) != TENSORACLE_SUCCESS ||
+        output[0] != 0x3c00 || output[1] != 0x8000 || output[2] != 0x7c00 ||
+        half_report.overflow_count != 1 || half_report.underflow_count != 0) return 14;
     int weights_result = read_weights();
     if (weights_result) return weights_result;
     tensoracle_version version = {sizeof(tensoracle_version), 0, 0, 0};

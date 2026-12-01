@@ -92,6 +92,7 @@ dev = [
     "cupy-cuda13x>=14.2.0",
     "pytest>=8.0",
     "ruff>=0.8",
+    "tach>=0.35.3",
 ]
 
 [[tool.uv.index]]
@@ -115,7 +116,7 @@ cache-keys = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["--strict-markers"]
+addopts = ["--strict-markers", "-p", "no:tach"]
 markers = [
     "gpu: tests that build or load a TensorRT engine on a CUDA GPU",
     "req(id): ID of the adopted spec item that the test verifies",

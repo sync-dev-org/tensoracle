@@ -41,7 +41,7 @@ struct registered_libraries {
 };
 registered_libraries& registered() { static registered_libraries state; return state; }
 [[noreturn]] void plugin_error(const std::string& message) {
-    throw tensoracle::error(TENSORACLE_PLUGIN_LIBRARY_ERROR, message.c_str());
+    throw tensoracle::detail::status_error(TENSORACLE_PLUGIN_LIBRARY_ERROR, message.c_str());
 }
 void register_creator(nvinfer1::IPluginRegistry& registry, nvinfer1::IPluginCreatorInterface& creator,
                       const char* plugin_namespace, const std::string& failure) {
@@ -250,7 +250,7 @@ extern "C" tensoracle_status tensoracle_register_libraries(const char* const* pa
             try {
                 if (!tensoracle::detail::native_exports(data).count("getCreators"))
                     plugin_error("plugin library does not export getCreators: " + path_utf8(path));
-            } catch (const tensoracle::error& failure) {
+            } catch (const tensoracle::detail::status_error& failure) {
                 plugin_error(std::string(failure.what()) + ": " + path_utf8(path));
             }
             if (!state.digests.count(digest)) {

@@ -145,7 +145,7 @@ def test_sdist_contains_public_sources_without_development_files(distributions):
     }
     assert not [str(path) for path in paths if path.parts[0] in private]
     assert {"src", "tests", "docs", "examples", "cpp"} <= {path.parts[0] for path in paths}
-    assert {"README.md", "LICENSE", "pyproject.toml"} <= {str(path) for path in paths}
+    assert {"README.md", "LICENSE", "pyproject.toml", "tach.toml"} <= {str(path) for path in paths}
     assert not any(
         str(path).startswith(("cpp/conan/miniz/", "cpp/conan/tensorrt/")) for path in paths
     )
@@ -873,55 +873,17 @@ def test_wheel_installs_the_cache_console_script_without_extra_dependencies(
     assert ":" in entry_point
 
 
-def test_backend_prepares_metadata_and_editable_source(tmp_path):
-    """Metadata hooks keep the README and license and editable installs use the real source."""
+@pytest.mark.req("SP-TENSORACLE-063")
+def test_backend_builds_editable_from_the_real_source(tmp_path):
+    """Editable installs use the real source and remove their temporary build files."""
     staging = tmp_path / "staging"
     staging.mkdir()
-    result = subprocess.run(
-        [
-            "uv",
-            "run",
-            "--no-project",
-            "--with",
-            "scikit-build-core",
-            "--with",
-            "setuptools-scm",
-            "--python",
-            sys.executable,
-            "python",
-            "-c",
-            (
-                "import build_backend as b; import sys; from pathlib import Path; "
-                "p = Path(sys.argv[1]); "
-                "print(b.prepare_metadata_for_build_wheel(str(p / 'wheel'))); "
-                "print(b.prepare_metadata_for_build_editable(str(p / 'editable')))"
-            ),
-            str(tmp_path),
-        ],
-        cwd=PROJECT,
-        env={**os.environ, "TMPDIR": str(staging)},
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=120,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert not list(staging.glob("tensoracle-build-*"))
-    wheel_metadata = next((tmp_path / "wheel").glob("*.dist-info/METADATA"))
-    editable_metadata = next((tmp_path / "editable").glob("*.dist-info/METADATA"))
-    assert wheel_metadata.read_bytes() == editable_metadata.read_bytes()
-    metadata = email.message_from_bytes(wheel_metadata.read_bytes())
-    assert metadata.get_payload().splitlines() == (
-        (ROOT / "README.md").read_text(encoding="utf-8").splitlines()
-    )
-    assert metadata.get_all("License-File") == ["LICENSE"]
-    for path in (wheel_metadata, editable_metadata):
-        assert (path.parent / "licenses/LICENSE").read_bytes() == (ROOT / "LICENSE").read_bytes()
     environment = tmp_path / "venv"
     subprocess.run(["uv", "venv", "--python", sys.executable, str(environment)], check=True)
     executable = environment / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
     subprocess.run(
         ["uv", "pip", "install", "--python", str(executable), "--no-deps", "-e", str(PROJECT)],
+        env={**os.environ, "TMPDIR": str(staging)},
         check=True,
         timeout=120,
     )
@@ -933,13 +895,16 @@ def test_backend_prepares_metadata_and_editable_source(tmp_path):
     )
     assert Path(result.stdout.strip()).resolve() == PROJECT / "src/tensoracle/__init__.py"
     assert (PROJECT / "src/tensoracle/_version.py").is_file()
+    assert not list(staging.glob("tensoracle-build-*"))
+    assert not list(staging.glob("tensoracle-wheel-*"))
     if PROJECT.name == "python":
         assert not (PROJECT / "README.md").exists()
         assert not (PROJECT / "LICENSE").exists()
 
 
-def test_backend_removes_staging_files_after_metadata_failure(tmp_path):
-    """A failed metadata request removes its temporary copy and preserves the source files."""
+@pytest.mark.req("SP-TENSORACLE-063")
+def test_backend_removes_staging_files_after_build_failure(tmp_path):
+    """A failed wheel build removes its temporary copy and preserves the source files."""
     repository = tmp_path / "repository"
     project = repository / "python"
     project.mkdir(parents=True)
@@ -952,6 +917,7 @@ def test_backend_removes_staging_files_after_metadata_failure(tmp_path):
     for name in (
         "pyproject.toml",
         "uv.lock",
+        "tach.toml",
         "build_backend.py",
         "CMakeLists.txt",
         "bindings.cpp",
@@ -986,7 +952,7 @@ def test_backend_removes_staging_files_after_metadata_failure(tmp_path):
             sys.executable,
             "python",
             "-c",
-            "import build_backend; build_backend.prepare_metadata_for_build_wheel('metadata')",
+            "import build_backend; build_backend.build_wheel('dist')",
         ],
         cwd=project,
         env={**os.environ, "TMPDIR": str(staging)},
@@ -998,6 +964,7 @@ def test_backend_removes_staging_files_after_metadata_failure(tmp_path):
     assert result.returncode != 0
     assert "requires-python" in result.stderr
     assert not list(staging.glob("tensoracle-build-*"))
+    assert not list(staging.glob("tensoracle-wheel-*"))
     assert not (project / "README.md").exists()
     assert not (project / "LICENSE").exists()
 
