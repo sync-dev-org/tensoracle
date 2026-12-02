@@ -5,6 +5,7 @@ import importlib.util
 import json
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -31,6 +32,74 @@ def windows_tools():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+@pytest.fixture
+def runtime_probe():
+    path = ROOT / "tools/windows_runtime_probe.py"
+    if not path.is_file():
+        pytest.skip("development release tools are absent from the public snapshot")
+    spec = importlib.util.spec_from_file_location("windows_runtime_probe", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def loaded_dlls(runtime_probe, tmp_path, monkeypatch):
+    directory = tmp_path / "host-runtime"
+    directory.mkdir()
+    paths = [
+        directory / "nvinfer_11.dll",
+        directory / "nvinfer_builder_resource_sm80_11.dll",
+        directory / "nvinfer_builder_resource_sm120_11.dll",
+    ]
+    for path in paths:
+        path.touch()
+    handles = {path.name: index for index, path in enumerate(paths, 1)}
+    actual = dict(enumerate(paths, 1))
+    calls = []
+
+    def module_handle(name):
+        calls.append(name)
+        return handles.get(name)
+
+    def module_filename(handle, buffer, size):
+        value = str(actual[handle])
+        assert len(value) < size
+        buffer.value = value
+        return len(value)
+
+    def kernel(name, **kwargs):
+        assert name == "kernel32" and kwargs == {"use_last_error": True}
+        return SimpleNamespace(GetModuleHandleW=module_handle, GetModuleFileNameW=module_filename)
+
+    monkeypatch.setattr(runtime_probe.ctypes, "WinDLL", kernel, raising=False)
+    return paths, handles, actual, calls
+
+
+def test_runtime_probe_checks_the_runtime_and_all_builder_resources(runtime_probe, loaded_dlls):
+    """The probe records actual DLL paths and verifies every selected builder resource."""
+    paths, _handles, _actual, calls = loaded_dlls
+    loaded = runtime_probe.loaded_libraries(paths)
+    assert loaded == {path.name: str(path) for path in paths}
+    assert calls == [path.name for path in paths]
+
+
+@pytest.mark.parametrize("resource", [False, True], ids=["runtime", "builder"])
+@pytest.mark.parametrize("defect", ["missing", "foreign-directory"])
+def test_runtime_probe_rejects_missing_or_foreign_dlls(
+    runtime_probe, loaded_dlls, tmp_path, resource, defect
+):
+    """A missing DLL or one loaded from another installation fails runtime verification."""
+    paths, handles, actual, _calls = loaded_dlls
+    selected = paths[1 if resource else 0]
+    if defect == "missing":
+        del handles[selected.name]
+    else:
+        actual[handles[selected.name]] = tmp_path / "other-installation" / selected.name
+    with pytest.raises(AssertionError, match=selected.name):
+        runtime_probe.loaded_libraries(paths)
 
 
 def test_windows_sdk_reuses_every_wheel_sdk_byte(release_tools, tmp_path):

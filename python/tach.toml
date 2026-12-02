@@ -6,7 +6,11 @@ forbid_circular_dependencies = true
 
 [[modules]]
 path = "tensoracle"
-depends_on = ["tensoracle._comparison"]
+depends_on = ["tensoracle._comparison", "tensoracle._runtime"]
+
+[[modules]]
+path = "tensoracle._runtime"
+depends_on = []
 
 [[modules]]
 path = "tensoracle._comparison"
@@ -44,6 +48,7 @@ paths = [
     "test_convert",
     "test_producer",
     "test_public_api",
+    "test_tensorrt_runtime",
 ]
 
 # SP-TENSORACLE-082: compiled Python adapter verification.
@@ -89,7 +94,11 @@ paths = [
 
 [[interfaces]]
 from = ['^tensoracle$']
-expose = ['^OutputComparison$', '^compare_outputs$']
+expose = ['^OutputComparison$', '^compare_outputs$', '^TensorRTRuntime$', '^tensorrt_runtime$']
+
+[[interfaces]]
+from = ['^tensoracle\._runtime$']
+expose = ['^TensorRTRuntime$', '^tensorrt_runtime$']
 
 [[interfaces]]
 from = ['^tensoracle\._comparison$']
@@ -118,7 +127,7 @@ expose = ['^[^_][A-Za-z0-9_]*$']
 # Python-package tests can inspect only Python-package internals. The compiled
 # adapter remains a separate owner even though its import path is nested below it.
 [[interfaces]]
-from = ['^tensoracle$', '^tensoracle\.(_comparison|bundle|producer|convert|_cli)$']
+from = ['^tensoracle$', '^tensoracle\.(_comparison|_runtime|bundle|producer|convert|_cli)$']
 expose = ['.*']
 visibility = [
     "test_bundle",
@@ -127,6 +136,7 @@ visibility = [
     "test_convert",
     "test_producer",
     "test_public_api",
+    "test_tensorrt_runtime",
 ]
 
 [[interfaces]]

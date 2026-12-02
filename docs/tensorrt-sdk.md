@@ -61,8 +61,8 @@ Linux and WSL2 applications use a TensorRT runtime installed by apt on their exe
 ```bash
 sudo apt-get update
 sudo apt-get install libnvinfer11
-pip install tensoracle
-python -c 'from tensoracle import _native; print(_native.tensorrt_version())'
+pip install 'tensoracle>=2.9.0'
+python -c 'import tensoracle; print(tensoracle.tensorrt_runtime())'
 ```
 
 Use TensorRT 11.2 or later, below 12, including the builder resources needed for engine construction. The wheel is built with TensorRT SDK 11.2.1.2. `apt` resolves the runtime's CUDA library dependencies; a full CUDA Toolkit and TensorRT's Python bindings are not required to execute tensoracle. The host must provide a compatible NVIDIA driver.
@@ -70,10 +70,16 @@ Use TensorRT 11.2 or later, below 12, including the builder resources needed for
 To obtain TensorRT through pip instead, select the optional runtime:
 
 ```bash
-pip install 'tensoracle[tensorrt]'
+pip install 'tensoracle[tensorrt]>=2.9.0'
 ```
 
-That extra requires `tensorrt-cu13>=11.2,<12`. On Linux, the wheel's relative RUNPATH checks the sibling `tensorrt_libs` directory when present. Without it, the host loader finds apt's `libnvinfer.so.11` through its normal configuration; no `LD_LIBRARY_PATH` is needed for a standard apt installation. On Windows, import `tensorrt` to establish the extra's DLL lookup before using tensoracle's native utilities or model bindings. Packages that use the host runtime declare `tensoracle` without an extra. Neither the tensoracle wheel nor a model wheel should copy TensorRT or the NVIDIA driver libraries.
+That extra requires `tensorrt-cu13>=11.2,<12`. `import tensoracle` first loads the host runtime through the OS loader's normal search and uses `tensorrt_libs` only if the host load fails. A standard apt installation needs no `LD_LIBRARY_PATH`. On Windows, tensoracle registers the selected TensorRT DLL directory and loads its builder resource DLLs; importing `tensorrt` first is unnecessary. Packages that use the host runtime declare `tensoracle` without an extra. Neither the tensoracle wheel nor a model wheel should copy TensorRT or the NVIDIA driver libraries. The [runtime API](api/runtime.md) returns the loaded library's path and version and explains import errors. All tensoracle Python entry points require this runtime, including checkpoint conversion and cache commands.
+
+When the extra is installed and the host runtime is selected, a later
+`import tensorrt` loads the pip runtime too, leaving two TensorRT runtimes in one
+process. If your application also uses TensorRT's Python bindings, provide only
+one runtime installation: omit the extra when using the host runtime, or make
+the host runtime unavailable to the loader when using the pip runtime.
 
 ## Use the recipe in a C++ consumer
 
@@ -172,6 +178,7 @@ This recipe fixes SDK 11.2.1.2. Releases before 11.2 are outside tensoracle's su
 Use tensoracle v2.6.0 or later for the native Windows x86_64
 `cp312-abi3-win_amd64` wheel. The package currently declares CPython 3.12 and
 3.13 support. WSL2 uses the Linux wheel inside its Linux Python environment.
+The automatic runtime selection in the examples below requires v2.9.0 or later.
 See [Migrate from 1.x](migration.md#check-the-platform-first) for model-package
 changes, and the [prebuilt SDK guide](cpp-sdk.md) for native C++ applications.
 
@@ -181,37 +188,40 @@ Keep its builder resources and dependencies available alongside `nvinfer_11.dll`
 Install tensoracle without an extra when using this host runtime:
 
 ```powershell
-pip install "tensoracle>=2.6.0"
+pip install "tensoracle>=2.9.0"
 ```
 
-Before importing native bindings in Python, register the actual TensorRT DLL
-directory and retain the registration for as long as those bindings are used:
-
-```python
-import os
-
-tensorrt_dll_directory = os.add_dll_directory(r"C:\path\to\TensorRT\bin")
-import tensoracle
-from tensoracle import _native
-
-print(_native.tensorrt_version())
-```
-
-`import tensoracle` registers the wheel's own `tensoracle/cpp/bin` directory
-before its native module is loaded. A model package must import `tensoracle`
-before its own native binding and must not bundle another `tensoracle-2.dll`.
-The TensorRT registration above is separate from tensoracle's registration.
-
-To use the optional TensorRT wheel instead, install the extra and import
-`tensorrt` before loading native bindings:
+Put the actual TensorRT DLL directory on `PATH` before launching Python:
 
 ```powershell
-pip install "tensoracle[tensorrt]>=2.6.0"
-python -c "import tensorrt; import tensoracle; from tensoracle import _native; print(_native.tensorrt_version())"
-python -c "import tensorrt; from tensoracle._cli import main; raise SystemExit(main())" cache list
+$env:PATH = "C:\path\to\TensorRT\bin;$env:PATH"
+python -c "import tensoracle; print(tensoracle.tensorrt_runtime())"
 ```
 
-CLI processes also need TensorRT's DLL lookup established; the last command
-shows that setup for the extra. Neither installation route bundles TensorRT or
+Import tensoracle before your model's native binding:
+
+```python
+import tensoracle
+
+print(tensoracle.tensorrt_runtime())
+import my_model
+```
+
+`import tensoracle` loads TensorRT, retains its DLL directory registration and
+loads the builder resources beside it. Tensoracle also registers the wheel's own
+`tensoracle/cpp/bin` directory before its native module is loaded. A model package
+must import `tensoracle` before its own native binding and must not bundle another
+`tensoracle-2.dll`.
+
+To provide the optional TensorRT wheel as a fallback, install the extra:
+
+```powershell
+pip install "tensoracle[tensorrt]>=2.9.0"
+python -c "import tensoracle; print(tensoracle.tensorrt_runtime())"
+tensoracle cache list
+```
+
+The host runtime still takes precedence when it is available. CLI processes use
+the same automatic selection. Neither installation route bundles TensorRT or
 NVIDIA driver DLLs in tensoracle. A host TensorRT installation does not require
 TensorRT's Python bindings or a full CUDA Toolkit for execution.

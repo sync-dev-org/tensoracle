@@ -1,4 +1,4 @@
-# C++ interfaces and Python comparison API
+# C++ interfaces and Python utilities
 
 Engine construction, saving and reuse, execution, and plugin registration use the C++ SDK. The model package calls these interfaces directly and exposes inference through its own binding. Follow the [user guide](../index.md#connect-a-c-model-package) and [separate consumer wheel](https://github.com/sync-dev-org/tensoracle/tree/main/examples/wheel_consumer) for integration.
 
@@ -21,7 +21,7 @@ The C boundary uses opaque handles, `struct_size` fields, status values, and own
 
 ## Python utilities
 
-Only `OutputComparison` and `compare_outputs` are exported directly from `tensoracle`. Other Python operations live in `tensoracle.producer`, `tensoracle.bundle`, and `tensoracle.convert`, or the `tensoracle cache` commands. They wrap C++ operations except for checkpoint conversion, which uses torch. See [Migrate from 1.x](../migration.md) for removed Python names and their C++ replacements.
+`OutputComparison`, `compare_outputs`, `TensorRTRuntime`, and `tensorrt_runtime` are exported directly from `tensoracle`. The [runtime API](runtime.md) reports the TensorRT library loaded during package import. Other Python operations live in `tensoracle.producer`, `tensoracle.bundle`, and `tensoracle.convert`, or the `tensoracle cache` commands. They wrap C++ operations except for checkpoint conversion, which uses torch. See [Migrate from 1.x](../migration.md) for removed Python names and their C++ replacements.
 
 ## Output comparison
 

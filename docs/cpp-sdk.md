@@ -200,9 +200,9 @@ TensorRT-specific search path. The host loader finds `libnvinfer.so.11` through
 its normal configuration. If TensorRT is installed outside the system loader's
 configured locations, configure that loader or set `LD_LIBRARY_PATH` to the
 runtime directory. Do not copy TensorRT or driver libraries into tensoracle's
-SDK or the application prefix. The Python wheel uses the host runtime too;
-it also checks the sibling TensorRT wheel when the optional
-`tensoracle[tensorrt]` extra is installed. See [runtime installation](tensorrt-sdk.md#install-the-runtime).
+SDK or the application prefix. `import tensoracle` selects the host runtime
+first and uses the optional `tensoracle[tensorrt]` runtime only if the host load
+fails. See [runtime installation](tensorrt-sdk.md#install-the-runtime).
 
 ### Windows application prefix
 
@@ -239,8 +239,9 @@ the host rather than being copied into the SDK or application prefix.
 
 Python model bindings use the tensoracle wheel's DLL. Import `tensoracle`
 before your model's native binding so its `os.add_dll_directory` registration
-is active. Register the host's TensorRT DLL directory separately, or import
-`tensorrt` first when using the optional extra; see the
+is active. Tensoracle also loads TensorRT and retains its DLL directory
+registration. Make the host's TensorRT DLL directory available on `PATH` or
+install the optional extra as a fallback; see the
 [Windows Python runtime examples](tensorrt-sdk.md#windows-x86_64).
 Use one tensoracle implementation per process, as described above.
 

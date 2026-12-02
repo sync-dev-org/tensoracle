@@ -41,6 +41,7 @@ nav:
   - C++ SDK and plugin builds: cpp-python-repositories.md
   - Embedded cubin plugins: embedded-plugins.md
   - API reference:
-      - C++ interfaces and comparison: api/index.md
+      - C++ interfaces and Python utilities: api/index.md
+      - TensorRT runtime: api/runtime.md
       - Cubin bundle inspection: api/bundle.md
       - Cubin producer: api/producer.md

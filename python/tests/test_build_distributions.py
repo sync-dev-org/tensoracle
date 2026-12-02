@@ -1,5 +1,6 @@
 """Check which logical CPUs the release build script gives to Docker."""
 
+import csv
 import importlib.util
 import io
 import itertools
@@ -111,10 +112,11 @@ class FakeHost:
     def __init__(self, source):
         self.source = source
         self.commands = []
+        self.image_exists = False
 
     def check_output(self, command, text=False):
         if command[:3] == ["docker", "image", "ls"]:
-            return ""
+            return "1" * 12 if self.image_exists else ""
         if command[:3] == ["docker", "image", "inspect"]:
             image = {"Id": "sha256:" + "1" * 64, "RepoDigests": [], "Architecture": "amd64"}
             return json.dumps([image])
@@ -145,7 +147,10 @@ def host(script, tmp_path, monkeypatch):
         json.dumps({"tag": "v0.2.0", "sha256": "a" * 64})
     )
     subprocess_calls = SimpleNamespace(
-        run=fake.run, check_output=fake.check_output, STDOUT=subprocess.STDOUT
+        run=fake.run,
+        check_output=fake.check_output,
+        STDOUT=subprocess.STDOUT,
+        CalledProcessError=subprocess.CalledProcessError,
     )
     monkeypatch.setattr(script, "subprocess", subprocess_calls)
     monkeypatch.setattr(script.shutil, "disk_usage", lambda path: SimpleNamespace(free=1024**4))
@@ -163,16 +168,118 @@ def host(script, tmp_path, monkeypatch):
     return fake
 
 
+def driver_options(command):
+    return dict(
+        field.split("=", 1)
+        for flag, value in itertools.pairwise(command)
+        if flag == "--driver-opt"
+        for field in next(csv.reader([value]))
+    )
+
+
 def docker_cpus(commands):
-    """Return each Docker command with the CPU lists passed to --cpuset-cpus."""
+    """Return the logical CPUs assigned to the image builder and release containers."""
     steps = []
     for command in commands:
-        if command[0] != "docker":
-            continue
-        step = "offline run" if "--network" in command else command[1]
-        cpus = [value for flag, value in itertools.pairwise(command) if flag == "--cpuset-cpus"]
-        steps.append((step, cpus))
+        if command[:3] == ["docker", "buildx", "create"]:
+            cpus = [driver_options(command)["cpuset-cpus"]]
+            steps.append(("build", cpus))
+        elif command[:2] == ["docker", "run"]:
+            step = "offline run" if "--network" in command else "run"
+            cpus = [value for flag, value in itertools.pairwise(command) if flag == "--cpuset-cpus"]
+            steps.append((step, cpus))
     return steps
+
+
+def test_missing_image_uses_a_limited_buildkit_builder_and_loads_the_result(
+    script, host, monkeypatch
+):
+    """A missing image is built with CPU and memory limits, host networking and local loading."""
+    monkeypatch.setattr(sys, "argv", host.arguments + ["--cpuset-cpus", "1,3,8-12"])
+    monkeypatch.setenv("DOCKER_BUILDKIT", "0")
+
+    script.main()
+
+    create = next(
+        command for command in host.commands if command[:3] == ["docker", "buildx", "create"]
+    )
+    builder = create[create.index("--name") + 1]
+    assert create[create.index("--driver") + 1] == "docker-container"
+    options = driver_options(create)
+    assert options["cpuset-cpus"] == "1,3,8-12"
+    assert options["memory"] == "48g"
+    assert options["network"] == "host"
+    assert (
+        create[create.index("--buildkitd-flags") + 1] == "--allow-insecure-entitlement network.host"
+    )
+    assert "--use" not in create
+    build = next(
+        command for command in host.commands if command[:3] == ["docker", "buildx", "build"]
+    )
+    assert build[build.index("--builder") + 1] == builder
+    assert build[build.index("--network") + 1] == "host"
+    assert build[build.index("--allow") + 1] == "network.host"
+    assert "--load" in build
+    assert (
+        build[build.index("--tag") + 1]
+        == f"{script.WHEEL_IMAGE}:cuda13-manylinux_2_28-000000000000"
+    )
+    assert Path(build[-1]).name == "wheel-build"
+    cleanup = ["docker", "buildx", "rm", "--force", builder]
+    assert cleanup in host.commands
+    container = next(command for command in host.commands if command[:2] == ["docker", "run"])
+    assert host.commands.index(create) < host.commands.index(build) < host.commands.index(cleanup)
+    assert host.commands.index(cleanup) < host.commands.index(container)
+
+
+def test_existing_image_is_reused_by_id_without_creating_a_builder(script, host, monkeypatch):
+    """A cached image bypasses BuildKit and retains its identity in the release record."""
+    host.image_exists = True
+    monkeypatch.setattr(sys, "argv", host.arguments)
+
+    script.main()
+
+    assert not any(command[:2] == ["docker", "buildx"] for command in host.commands)
+    manifest = json.loads((Path(host.arguments[-1]) / "inputs.json").read_text())
+    assert manifest["definition_commit"] == "0" * 40
+    assert manifest["definition_tree"] == "0" * 40
+    assert manifest["image_tag"] == f"{script.WHEEL_IMAGE}:cuda13-manylinux_2_28-000000000000"
+    assert manifest["image_id"] == "sha256:" + "1" * 64
+    assert manifest["image_digests"] == []
+    assert manifest["architecture"] == "amd64"
+    containers = [command for command in host.commands if command[:2] == ["docker", "run"]]
+    assert len(containers) == 3
+    assert all(manifest["image_id"] in command for command in containers)
+
+
+@pytest.mark.parametrize("failure", ["create", "build"])
+def test_image_builder_failures_stop_release_and_remove_only_a_created_builder(
+    script, host, monkeypatch, failure
+):
+    """Failed image builds remove their builder and stop before any release container starts."""
+
+    def run(command, check, **kwargs):
+        host.run(command, check=check, **kwargs)
+        if command[:3] == ["docker", "buildx", failure]:
+            raise subprocess.CalledProcessError(17, command)
+
+    monkeypatch.setattr(script.subprocess, "run", run)
+    monkeypatch.setattr(sys, "argv", host.arguments)
+
+    with pytest.raises(subprocess.CalledProcessError) as stopped:
+        script.main()
+
+    assert stopped.value.returncode == 17
+    create = next(
+        command for command in host.commands if command[:3] == ["docker", "buildx", "create"]
+    )
+    cleanup = ["docker", "buildx", "rm", "--force", create[create.index("--name") + 1]]
+    if failure == "build":
+        assert host.commands[-2] == cleanup  # The final command checks disk space.
+    else:
+        assert cleanup not in host.commands
+    assert not any(command[:2] in (["docker", "run"], ["uv", "build"]) for command in host.commands)
+    assert not (Path(host.arguments[-1]) / "_work").exists()
 
 
 @pytest.mark.parametrize("cpus", ["46-53", "1,3,8-12"])
@@ -208,7 +315,7 @@ def test_release_stages_the_recipe_in_a_host_sdist_before_starting_containers(
 
 
 def test_docker_uses_logical_cpus_0_to_7_without_the_option(script, host, monkeypatch):
-    """Without a CPU list, the image build and both containers keep the logical CPUs 0-7."""
+    """Without a CPU list, the image build and all containers keep the logical CPUs 0-7."""
     monkeypatch.setattr(sys, "argv", host.arguments)
 
     script.main()
@@ -253,8 +360,10 @@ def test_release_containers_select_source_built_dependencies_and_record_inputs(
     script.main()
 
     containers = [command for command in host.commands if command[:2] == ["docker", "run"]]
-    image_build = next(command for command in host.commands if command[:2] == ["docker", "build"])
-    assert image_build[image_build.index("--memory") + 1] == "48g"
+    image_builder = next(
+        command for command in host.commands if command[:3] == ["docker", "buildx", "create"]
+    )
+    assert driver_options(image_builder)["memory"] == "48g"
     assert len(containers) == 3
     for command in containers[1:]:
         assert not any("src=" + str(host.source) in value for value in command)

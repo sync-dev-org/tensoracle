@@ -8,6 +8,9 @@ Starting with v2.6.0, releases supply Linux x86_64 (`manylinux_2_28`) and Window
 
 Windows applications migrating to v2 declare `tensoracle>=2.6.0,<3` and use native Windows Python. v2 releases before 2.6.0 provide Linux wheels only. WSL2 uses the Linux wheel inside its Linux Python environment. Follow the [Windows runtime setup](tensorrt-sdk.md#windows-x86_64) for TensorRT's DLL directory and import `tensoracle` before loading the model's native binding.
 
+Require `tensoracle>=2.9.0,<3` when using the automatic runtime selection and
+`tensorrt_runtime()` API described below.
+
 ## Replace the Python engine API
 
 The following Python utilities remain:
@@ -15,6 +18,7 @@ The following Python utilities remain:
 | Python entry | Purpose |
 | --- | --- |
 | `tensoracle.OutputComparison`, `tensoracle.compare_outputs` | Compare CPU NumPy outputs using application-chosen limits |
+| `tensoracle.TensorRTRuntime`, `tensoracle.tensorrt_runtime` | Inspect the TensorRT library loaded during package import |
 | `tensoracle.producer.KernelSpec`, `compile_bundle` | Compile CUDA C++ kernels through the C++ producer |
 | `tensoracle.bundle` | Inspect cubin bundles and model wheels |
 | `tensoracle cache list`, `tensoracle cache prune` | List and maintain saved engines through C++ cache operations |
@@ -41,7 +45,7 @@ Use [examples/wheel_consumer](https://github.com/sync-dev-org/tensoracle/tree/ma
 2. Link the model extension to `tensoracle::tensoracle`. Supply TensorRT SDK headers for the network-building code and CUDA headers and driver linking for the caller's CUDA operations. The example uses CMake 3.26 or later and C++17.
 3. Define the TensorRT network in C++ using the callback's `tensoracle::weights_view`. Declare safetensors files in `builder_options.weights`; tensoracle keeps their values alive through engine serialization.
 4. Open with `tensoracle::open_engine`, create an execution unit, supply device buffers and a CUDA stream, and wait before releasing those resources. Expose the model's inference function through nanobind or your chosen binding.
-5. Package the model extension separately from tensoracle. On Linux, follow the example's relative RUNPATH setup so the extension finds `libtensoracle` from the installed tensoracle wheel. On Windows, import `tensoracle` before the extension so tensoracle registers its `cpp/bin` DLL directory. Keep the host's TensorRT DLL directory registered too, or import `tensorrt` first when selecting the optional extra. Do not copy tensoracle, TensorRT, or driver libraries into the model wheel.
+5. Package the model extension separately from tensoracle and import `tensoracle` before the extension. Tensoracle loads the host TensorRT runtime first, falling back to the optional pip runtime if the host load fails. On Linux, follow the example's relative RUNPATH setup so the extension finds `libtensoracle` from the installed tensoracle wheel. On Windows, tensoracle retains both its `cpp/bin` and the selected TensorRT DLL directory registrations, and loads TensorRT's builder resources. Do not copy tensoracle, TensorRT, or driver libraries into the model wheel.
 
 The example's Python entry is `tensoracle_consumer.infer(weights_path, input_array)`. Its C++ implementation owns the network, engine open, CUDA context, buffers, stream, and execution. The example README supplies build and installation commands and a separate-process reuse check. Importing it does not initialize CUDA. Applications call this model-specific inference entry instead of constructing engines through tensoracle's Python API.
 

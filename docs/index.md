@@ -32,12 +32,14 @@ Configure NVIDIA's CUDA apt repository for your Linux or WSL2 distribution as de
 ```bash
 sudo apt-get update
 sudo apt-get install libnvinfer11
-pip install tensoracle
+pip install 'tensoracle>=2.9.0'
 ```
 
-On Windows x86_64, install `tensoracle>=2.6.0` and the host's TensorRT 11 runtime. Follow the [Windows runtime instructions](tensorrt-sdk.md#windows-x86_64) to register TensorRT's DLL directory, or select the `tensorrt` extra and import `tensorrt` before loading native bindings.
+On Windows x86_64, install the host's TensorRT 11 runtime and put its DLL directory on `PATH` before launching Python. Follow the [Windows runtime instructions](tensorrt-sdk.md#windows-x86_64), or select the `tensorrt` extra as a fallback.
 
 The host runtime must be TensorRT 11.2 or later, below 12, with builder resources; the wheel is built against SDK 11.2.1.2. A compatible NVIDIA driver is required, but neither the CUDA Toolkit nor TensorRT's Python bindings are needed for execution with a host runtime. TensorRT's pip wheel is optional: use `pip install 'tensoracle[tensorrt]'` to select it. Model packages that use the host runtime declare `tensoracle` without the extra.
+
+From tensoracle 2.9.0, `import tensoracle` loads the host runtime first and uses the optional pip runtime only if the host load fails. `tensoracle.tensorrt_runtime()` returns the loaded library's path and TensorRT version. All Python entry points, including checkpoint conversion and cache commands, require a loadable runtime. See [the runtime API](api/runtime.md) for the selection order and import errors.
 
 ### Connect a C++ model package
 
