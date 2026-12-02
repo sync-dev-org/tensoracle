@@ -178,7 +178,9 @@ This recipe fixes SDK 11.2.1.2. Releases before 11.2 are outside tensoracle's su
 Use tensoracle v2.6.0 or later for the native Windows x86_64
 `cp312-abi3-win_amd64` wheel. The package currently declares CPython 3.12 and
 3.13 support. WSL2 uses the Linux wheel inside its Linux Python environment.
-The automatic runtime selection in the examples below requires v2.9.0 or later.
+Automatic runtime selection is available from v2.9.0. The examples below use
+v2.9.1 or later, which also searches directories registered with
+`os.add_dll_directory` before trying the standard Windows search including `PATH`.
 See [Migrate from 1.x](migration.md#check-the-platform-first) for model-package
 changes, and the [prebuilt SDK guide](cpp-sdk.md) for native C++ applications.
 
@@ -188,23 +190,27 @@ Keep its builder resources and dependencies available alongside `nvinfer_11.dll`
 Install tensoracle without an extra when using this host runtime:
 
 ```powershell
-pip install "tensoracle>=2.9.0"
+pip install "tensoracle>=2.9.1"
 ```
 
-Put the actual TensorRT DLL directory on `PATH` before launching Python:
-
-```powershell
-$env:PATH = "C:\path\to\TensorRT\bin;$env:PATH"
-python -c "import tensoracle; print(tensoracle.tensorrt_runtime())"
-```
-
-Import tensoracle before your model's native binding:
+Register the actual TensorRT DLL directory before importing tensoracle, keep the
+returned object alive, and import tensoracle before your model's native binding:
 
 ```python
+import os
+
+tensorrt_directory = os.add_dll_directory(r"C:\path\to\TensorRT\bin")
 import tensoracle
 
 print(tensoracle.tensorrt_runtime())
 import my_model
+```
+
+Alternatively, put that directory on `PATH` before launching Python:
+
+```powershell
+$env:PATH = "C:\path\to\TensorRT\bin;$env:PATH"
+python -c "import tensoracle; print(tensoracle.tensorrt_runtime())"
 ```
 
 `import tensoracle` loads TensorRT, retains its DLL directory registration and
@@ -216,7 +222,7 @@ must import `tensoracle` before its own native binding and must not bundle anoth
 To provide the optional TensorRT wheel as a fallback, install the extra:
 
 ```powershell
-pip install "tensoracle[tensorrt]>=2.9.0"
+pip install "tensoracle[tensorrt]>=2.9.1"
 python -c "import tensoracle; print(tensoracle.tensorrt_runtime())"
 tensoracle cache list
 ```

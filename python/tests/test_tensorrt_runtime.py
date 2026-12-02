@@ -152,7 +152,8 @@ from types import SimpleNamespace
 sys.path.insert(0, sys.argv[2])
 root = Path(sys.argv[2])
 route = sys.argv[3]
-selected = root / ('host' if route != 'pip' else 'tensorrt_libs')
+pip_routes = ('pip', 'pip-missing', 'pip-unloadable')
+selected = root / ('tensorrt_libs' if route in pip_routes else 'host')
 if route == 'builder-missing':
     for resource in selected.glob('nvinfer_builder_resource*.dll'):
         resource.unlink()
@@ -178,10 +179,13 @@ def cdll(name, *args, **kwargs):
     name = str(name)
     events.append(['load', name, kwargs])
     if name == 'nvinfer_11.dll':
-        assert kwargs == {'winmode': 0}
-        if route == 'pip':
-            raise OSError('host DLL is unavailable')
+        assert not args
+        assert kwargs in ({}, {'winmode': 0})
         assert not registrations
+        if not kwargs and route in ('path', *pip_routes):
+            raise OSError('registered directory lookup: host DLL is unavailable')
+        if route in pip_routes:
+            raise OSError('PATH lookup: host DLL dependency is unavailable')
     elif 'nvinfer_builder_resource' in name:
         assert str(selected) in registrations
         assert Path(name).parent == selected
@@ -190,6 +194,9 @@ def cdll(name, *args, **kwargs):
     else:
         assert Path(name) == selected / 'nvinfer_11.dll'
         assert str(selected) in registrations
+        assert not args and not kwargs
+        if route == 'pip-unloadable':
+            raise OSError('pip lookup: a TensorRT dependency is unavailable')
     library = SimpleNamespace(_handle=123, _name=name, getInferLibVersion=Function(lambda: 110201))
     libraries.append(library)
     return library
@@ -219,16 +226,12 @@ try:
     sys.modules['tensoracle'] = tensoracle
     spec.loader.exec_module(tensoracle)
 except ImportError as error:
-    if route not in ('builder-failure', 'builder-missing'):
+    if route not in ('builder-failure', 'builder-missing', 'pip-missing', 'pip-unloadable'):
         raise
-    if route == 'builder-failure':
-        assert 'builder resource dependency is unavailable' in str(error)
-    else:
-        assert 'builder resource' in str(error)
-    assert not any('tensorrt_libs' in event[1] for event in events)
-    print(json.dumps({'events': events}))
+    assert 'tensoracle._native' not in sys.modules
+    print(json.dumps({'events': events, 'error': str(error)}))
 else:
-    assert route not in ('builder-failure', 'builder-missing')
+    assert route not in ('builder-failure', 'builder-missing', 'pip-missing', 'pip-unloadable')
     assert 'tensoracle._native' not in sys.modules
     info = tensoracle.tensorrt_runtime()
     assert info.path == selected / 'nvinfer_11.dll'
@@ -260,26 +263,64 @@ def windows_package(tmp_path):
 
 @pytest.mark.req("SP-TENSORACLE-084")
 @pytest.mark.req("SP-TENSORACLE-069")
-@pytest.mark.parametrize("route", ["host", "pip", "builder-failure", "builder-missing"])
+@pytest.mark.parametrize(
+    "route", ["registered", "path", "pip", "builder-failure", "builder-missing"]
+)
 def test_windows_registers_selected_directory_and_loads_its_builder_resources(
     windows_package, route
 ):
-    """Windows retains DLL registrations and loads builder resources beside the chosen runtime."""
+    """Windows tries registered directories, then PATH, then pip, retaining one runtime's resources."""
     result = child(WINDOWS_IMPORT, windows_package, route)
     assert result.returncode == 0, result.stdout + result.stderr
-    events = json.loads(result.stdout)["events"]
+    info = json.loads(result.stdout)
+    events = info["events"]
     selected = windows_package / ("tensorrt_libs" if route == "pip" else "host")
-    assert events[0] == ["load", "nvinfer_11.dll", {"winmode": 0}]
+    attempts = [["load", "nvinfer_11.dll", {}]]
+    if route in ("path", "pip"):
+        attempts.append(["load", "nvinfer_11.dll", {"winmode": 0}])
+    assert events[: len(attempts)] == attempts
+    runtime_loads = [event for event in events if Path(event[1]).name == "nvinfer_11.dll"]
+    if route == "pip":
+        attempts.append(["load", str(selected / "nvinfer_11.dll"), {}])
+    assert runtime_loads == attempts
     register = events.index(["directory", str(selected)])
     resources = [event for event in events if "nvinfer_builder_resource" in event[1]]
     if route == "builder-missing":
         assert not resources
+        assert "builder resource" in info["error"]
         return
     assert resources
     assert all(events.index(event) > register for event in resources)
     assert all(Path(event[1]).parent == selected for event in resources)
-    if route != "builder-failure":
+    if route == "builder-failure":
+        assert "builder resource dependency is unavailable" in info["error"]
+    else:
         assert [Path(event[1]).name for event in resources] == [
             "nvinfer_builder_resource_sm120_11.dll",
             "nvinfer_builder_resource_sm80_11.dll",
         ]
+
+
+@pytest.mark.req("SP-TENSORACLE-084")
+@pytest.mark.parametrize("route", ["pip-missing", "pip-unloadable"])
+def test_windows_failure_explains_each_search_and_installation(windows_package, route):
+    """Windows import failures explain both host searches, pip failure and DLL directory setup."""
+    if route == "pip-missing":
+        (windows_package / "tensorrt_libs/nvinfer_11.dll").unlink()
+    result = child(WINDOWS_IMPORT, windows_package, route)
+    assert result.returncode == 0, result.stdout + result.stderr
+    info = json.loads(result.stdout)
+    assert info["events"][:2] == [
+        ["load", "nvinfer_11.dll", {}],
+        ["load", "nvinfer_11.dll", {"winmode": 0}],
+    ]
+    error = info["error"]
+    assert "registered directory lookup: host DLL is unavailable" in error
+    assert "PATH lookup: host DLL dependency is unavailable" in error
+    if route == "pip-missing":
+        assert "tensorrt_libs does not contain nvinfer_11.dll" in error
+    else:
+        assert "pip lookup: a TensorRT dependency is unavailable" in error
+    assert "PATH" in error and "os.add_dll_directory" in error
+    assert "before" in error and "import tensoracle" in error
+    assert "builder resources" in error and "tensoracle[tensorrt]" in error

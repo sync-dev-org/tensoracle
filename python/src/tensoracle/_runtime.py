@@ -69,7 +69,10 @@ def _pip_library(name: str) -> Path:
 
 def _installation_help() -> str:
     if sys.platform == "win32":
-        host = "Install NVIDIA's TensorRT runtime and put its DLL directory on PATH"
+        host = (
+            "Install NVIDIA's TensorRT runtime and put its DLL directory on PATH "
+            "(or register it with os.add_dll_directory(...) before running import tensoracle)"
+        )
     else:
         host = "Install the TensorRT runtime with apt (sudo apt-get install libnvinfer11)"
     return (
@@ -83,9 +86,20 @@ def _load_runtime():
     name = "nvinfer_11.dll" if windows else "libnvinfer.so.11"
     libraries, directories = [], []
     try:
-        # Windows' normal loader lookup includes PATH. Absolute pip DLLs below
-        # use ctypes' default search flags and their registered directory.
-        library = ctypes.CDLL(name, winmode=0) if windows else ctypes.CDLL(name, ctypes.RTLD_GLOBAL)
+        if windows:
+            try:
+                # ctypes' default flags include os.add_dll_directory registrations.
+                library = ctypes.CDLL(name)
+            except OSError as default_error:
+                try:
+                    library = ctypes.CDLL(name, winmode=0)
+                except OSError as path_error:
+                    raise OSError(
+                        f"default DLL search (including registered directories): {default_error}; "
+                        f"standard DLL search (including PATH): {path_error}"
+                    ) from path_error
+        else:
+            library = ctypes.CDLL(name, ctypes.RTLD_GLOBAL)
     except OSError as host_error:
         try:
             path = _pip_library(name)
@@ -134,7 +148,9 @@ def tensorrt_runtime() -> TensorRTRuntime:
     """Return the path and version of the runtime loaded during package import.
 
     Import first tries the host loader, then the optional ``tensorrt_libs``
-    package if the host load fails. The selected library and Windows DLL
-    directory registrations remain alive for subsequent native imports.
+    package if the host load fails. On Windows, the host search includes
+    registered DLL directories first, then the standard search including PATH.
+    The selected library and Windows DLL directory registrations remain alive
+    for subsequent native imports.
     """
     return _runtime

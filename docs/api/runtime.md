@@ -24,14 +24,32 @@ details without loading another runtime.
 
 1. Tensoracle asks the host loader for `libnvinfer.so.11` on Linux and WSL2, or
    `nvinfer_11.dll` on Windows. A standard Linux apt installation needs no extra
-   library path. On Windows, make the host TensorRT DLL directory available on
-   the process's `PATH` before launching Python.
+   library path. From tensoracle 2.9.1, Windows first uses Python's default DLL
+   search, which includes directories registered with `os.add_dll_directory`.
+   If that load fails, it tries the standard Windows search, including `PATH`.
 2. If the host load fails, tensoracle locates the optional `tensorrt_libs` package
    and loads its runtime by absolute path. Install it with
    `pip install 'tensoracle[tensorrt]'`.
 3. On Windows, tensoracle keeps the selected runtime's directory registered for
    DLL lookup and loads the builder resource DLLs from that same directory. It
    also retains its own `tensoracle/cpp/bin` registration for model bindings.
+
+On Windows with tensoracle 2.9.1 or later, register the host runtime's directory
+before importing tensoracle and keep the returned object alive:
+
+```python
+import os
+
+tensorrt_directory = os.add_dll_directory(r"C:\path\to\TensorRT\bin")
+import tensoracle
+
+print(tensoracle.tensorrt_runtime())
+import my_model
+```
+
+Alternatively, put that directory on the process's `PATH` before launching
+Python. Tensoracle 2.9.0 uses only the standard Windows search for the host
+runtime; upgrade to 2.9.1 or later to use `os.add_dll_directory` for that search.
 
 The host runtime takes precedence even when the extra is installed. Tensoracle
 keeps the selected library loaded for the process lifetime and does not import
@@ -54,7 +72,9 @@ loadable TensorRT runtime, even when the operation itself uses no GPU.
 
 When neither runtime can load, `import tensoracle` raises `ImportError`. The
 message contains both the host loader's failure and the pip runtime's failure,
-followed by installation instructions. For example:
+followed by installation instructions. On Windows from 2.9.1, it includes the
+failure from each host search: the default search including registered DLL
+directories, then the standard search including `PATH`. For example, on Linux:
 
 ```text
 ImportError: Cannot load TensorRT runtime libnvinfer.so.11. Host loader: ...
