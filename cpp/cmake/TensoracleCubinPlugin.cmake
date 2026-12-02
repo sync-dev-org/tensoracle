@@ -28,6 +28,11 @@ function(tensoracle_add_cubin_plugin)
 
     get_filename_component(_tensoracle_cpp "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/.." ABSOLUTE)
     _tensoracle_find_cuda()
+    # Honor this call's root even when an earlier configure cached another SDK.
+    unset(TENSORACLE_NVINFER_INCLUDE)
+    unset(TENSORACLE_NVINFER_INCLUDE CACHE)
+    unset(TENSORACLE_NVINFER_LIBRARY)
+    unset(TENSORACLE_NVINFER_LIBRARY CACHE)
     find_path(TENSORACLE_NVINFER_INCLUDE NvInfer.h
         PATHS "${ARG_TENSORRT_ROOT}/include" NO_DEFAULT_PATH REQUIRED)
     set(_tensoracle_nvinfer_names nvinfer)
@@ -49,6 +54,9 @@ function(tensoracle_add_cubin_plugin)
         "${_tensoracle_cpp}/include" "${TENSORACLE_NVINFER_INCLUDE}")
     target_link_libraries(${ARG_TARGET} PRIVATE
         "${TENSORACLE_NVINFER_LIBRARY}" tensoracle_internal_cuda_driver)
+    # The target owns these paths. CMake 3.20 has no NO_CACHE find option.
+    unset(TENSORACLE_NVINFER_INCLUDE CACHE)
+    unset(TENSORACLE_NVINFER_LIBRARY CACHE)
     if(NOT WIN32)
         find_package(Threads REQUIRED)
         target_link_libraries(${ARG_TARGET} PRIVATE Threads::Threads)

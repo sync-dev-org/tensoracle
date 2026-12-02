@@ -140,8 +140,8 @@ def test_plugin_helper_finds_standard_tensorrt_library(
         '  SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/plugin.cpp")\n'
         "get_target_property(kind check_sdk TYPE)\n"
         'file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/type.txt" "${kind}")\n'
-        'file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/library.txt" "${TENSORACLE_NVINFER_LIBRARY}")\n'
         "get_target_property(dependencies check_sdk LINK_LIBRARIES)\n"
+        'file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/libraries.txt" "${dependencies}")\n'
         "foreach(dependency IN LISTS dependencies)\n"
         '  if(TARGET "${dependency}")\n'
         '    get_target_property(location "${dependency}" IMPORTED_LOCATION)\n'
@@ -184,7 +184,7 @@ def test_plugin_helper_finds_standard_tensorrt_library(
         "STATIC": "STATIC_LIBRARY",
         "OBJECT": "OBJECT_LIBRARY",
     }[library_type]
-    assert Path((build / "library.txt").read_text(encoding="utf-8")) == library
+    assert library.as_posix() in (build / "libraries.txt").read_text(encoding="utf-8").split(";")
     location, headers = (build / "cuda.txt").read_text(encoding="utf-8").splitlines()
     # Linux may prefer the installed driver; Windows uses the wheel's import library.
     assert Path(location) == driver if windows else Path(location).name == "libcuda.so"
@@ -194,6 +194,108 @@ def test_plugin_helper_finds_standard_tensorrt_library(
         line.startswith("_tensoracle_") and ":" in line
         for line in (build / "CMakeCache.txt").read_text().splitlines()
     )
+
+
+@pytest.mark.req("SP-TENSORACLE-038")
+@pytest.mark.req("SP-TENSORACLE-077")
+@pytest.mark.parametrize("windows", [False, True], ids=["linux-sdk", "windows-sdk"])
+@pytest.mark.parametrize("reuse", ["reconfigure", "second-target"])
+@pytest.mark.parametrize("missing", [None, "headers", "library"])
+def test_plugin_helper_rechecks_tensorrt_root(tmp_path, windows, reuse, missing):
+    """Each plugin uses its TensorRT root and rejects a root missing headers or a library."""
+    root = Path(__file__).resolve().parents[2]
+    sdks = [tmp_path / "first SDK", tmp_path / "second SDK"]
+    library_name = "nvinfer_11.lib" if windows else "libnvinfer.so"
+    for sdk in sdks:
+        (sdk / "include").mkdir(parents=True)
+        (sdk / "include/NvInfer.h").touch()
+        (sdk / "lib").mkdir()
+        (sdk / "lib" / library_name).touch()
+    if missing == "headers":
+        (sdks[1] / "include/NvInfer.h").unlink()
+    elif missing == "library":
+        (sdks[1] / "lib" / library_name).unlink()
+    cuda = tmp_path / "cuda"
+    (cuda / "include").mkdir(parents=True)
+    (cuda / "include/cuda.h").touch()
+    driver = cuda / ("lib/x64/cuda.lib" if windows else "lib/libcuda.so")
+    driver.parent.mkdir(parents=True)
+    driver.touch()
+    (tmp_path / "plugin.cpp").touch()
+    (tmp_path / "bundle.cpp").touch()
+    platform = (
+        'set(WIN32 TRUE)\nset(CMAKE_FIND_LIBRARY_PREFIXES "")\n'
+        'set(CMAKE_FIND_LIBRARY_SUFFIXES ".lib")\n'
+        if windows
+        else 'set(WIN32 FALSE)\nset(CMAKE_FIND_LIBRARY_PREFIXES "lib")\n'
+        'set(CMAKE_FIND_LIBRARY_SUFFIXES ".so")\n'
+    )
+    (tmp_path / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.20)\n"
+        "project(check_roots LANGUAGES CXX)\n"
+        + platform
+        + f'include("{root.as_posix()}/cpp/cmake/TensoracleCubinPlugin.cmake")\n'
+        'tensoracle_add_cubin_plugin(TARGET first TENSORRT_ROOT "${SDK_ROOT}"\n'
+        '  BUNDLE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}"\n'
+        '  SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/plugin.cpp")\n'
+        "set(selected first)\n"
+        "if(SECOND_SDK_ROOT)\n"
+        '  tensoracle_add_cubin_plugin(TARGET second TENSORRT_ROOT "${SECOND_SDK_ROOT}"\n'
+        '    BUNDLE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}"\n'
+        '    SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/plugin.cpp")\n'
+        "  set(selected second)\n"
+        "endif()\n"
+        "get_target_property(headers ${selected} INCLUDE_DIRECTORIES)\n"
+        "get_target_property(libraries ${selected} LINK_LIBRARIES)\n"
+        'file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/headers.txt" "${headers}")\n'
+        'file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/libraries.txt" "${libraries}")\n',
+        encoding="utf-8",
+    )
+    build = tmp_path / "build"
+    command = [
+        "cmake",
+        "-S",
+        str(tmp_path),
+        "-B",
+        str(build),
+        f"-DCUDAToolkit_ROOT={cuda.as_posix()}",
+        f"-DSDK_ROOT={sdks[0].as_posix()}",
+    ]
+    first = subprocess.run(command, capture_output=True, text=True, check=False, timeout=45)
+    assert first.returncode == 0, first.stdout + first.stderr
+    assert (sdks[0] / "include").as_posix() in (build / "headers.txt").read_text().split(";")
+    assert (sdks[0] / "lib" / library_name).as_posix() in (
+        build / "libraries.txt"
+    ).read_text().split(";")
+
+    argument = "SDK_ROOT" if reuse == "reconfigure" else "SECOND_SDK_ROOT"
+    # Older helper versions left these entries in an existing build directory.
+    cached = (
+        [
+            f"-DTENSORACLE_NVINFER_INCLUDE:PATH={(sdks[0] / 'include').as_posix()}",
+            f"-DTENSORACLE_NVINFER_LIBRARY:FILEPATH={(sdks[0] / 'lib' / library_name).as_posix()}",
+        ]
+        if reuse == "reconfigure"
+        else []
+    )
+    second = subprocess.run(
+        [*command, *cached, f"-D{argument}={sdks[1].as_posix()}"],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=45,
+    )
+    if missing:
+        assert second.returncode != 0, second.stdout + second.stderr
+        assert ("NvInfer.h" if missing == "headers" else "nvinfer") in second.stderr
+    else:
+        assert second.returncode == 0, second.stdout + second.stderr
+        headers = (build / "headers.txt").read_text().split(";")
+        libraries = (build / "libraries.txt").read_text().split(";")
+        assert (sdks[1] / "include").as_posix() in headers
+        assert (sdks[0] / "include").as_posix() not in headers
+        assert (sdks[1] / "lib" / library_name).as_posix() in libraries
+        assert (sdks[0] / "lib" / library_name).as_posix() not in libraries
 
 
 @pytest.mark.req("SP-TENSORACLE-038")
