@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -104,6 +105,45 @@ assert 'triton' not in sys.modules
     assert {p.relative_to(output) for p in output.rglob("*") if p.is_file()} == {
         p.relative_to(committed) for p in committed.rglob("*") if p.is_file()
     }
+
+
+@pytest.mark.req("SP-TENSORACLE-077")
+@pytest.mark.req("SP-TENSORACLE-004")
+@pytest.mark.skipif(os.name == "nt", reason="Windows preprocessing uses a Unix C++ compiler")
+@pytest.mark.parametrize("embedded", [False, True], ids=["shared", "embedded"])
+def test_generated_bundle_windows_exports_follow_embedding(tmp_path, producer_tools, embedded):
+    """Windows bundle data exports only when the generated source is built as a shared plugin."""
+    output = tmp_path / "bundle"
+    manifest = compile_bundle((SPEC,), output, **producer_tools)
+    # Preprocess the actual declarations while leaving platform SDK headers out
+    # of this Windows-branch check on the Linux host.
+    source = (output / "bundle.cpp").read_text().split("namespace {", 1)[0]
+    source = "\n".join(line for line in source.splitlines() if not line.startswith("#include"))
+    result = subprocess.run(
+        [
+            "c++",
+            "-E",
+            "-P",
+            "-x",
+            "c++",
+            "-D_WIN32",
+            *(["-DTENSORACLE_EMBEDDED_BUNDLE"] if embedded else []),
+            "-",
+        ],
+        input=source,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    symbols = ["tensoracle_bundle_sha256"]
+    for entry in manifest["entries"]:
+        symbols.extend((entry["embedded_symbol"], entry["embedded_symbol"] + "_size"))
+    for symbol in symbols:
+        declaration = re.search(rf'^extern "C"[^\n]*\b{symbol}\b', result.stdout, re.MULTILINE)
+        assert declaration, symbol
+        assert ("__declspec(dllexport)" in declaration[0]) is not embedded, declaration[0]
 
 
 @pytest.mark.req("SP-TENSORACLE-038")

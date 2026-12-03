@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from native_build import ROOT, build_jobs, prepare_native
+from tensoracle.bundle import inspect_bundle
 
 
 def run(*command, **kwargs):
@@ -46,7 +47,13 @@ def embedded_sdk(tmp_path_factory):
 
 @pytest.fixture(
     scope="module",
-    params=[("STATIC", False), ("OBJECT", False), ("STATIC", True), ("SHARED", True)],
+    params=[
+        ("STATIC", False),
+        ("OBJECT", False),
+        ("STATIC", True),
+        ("OBJECT", True),
+        ("SHARED", True),
+    ],
 )
 def embedded_consumer(embedded_sdk, request):
     return build_consumer(embedded_sdk, *request.param)
@@ -173,6 +180,32 @@ def test_linked_creators_and_bundle_need_no_separate_plugin_or_bundle_files(embe
     assert result["identity"] == hashlib.sha256(container.read_bytes()).hexdigest()
     manifest = json.loads((ROOT / "examples/cubin_plugin/bundle/bundle.json").read_text())
     assert result["bundle"] == manifest["bundle_sha256"]
+
+
+@pytest.mark.req("SP-TENSORACLE-077")
+@pytest.mark.req("SP-TENSORACLE-004")
+@pytest.mark.skipif(os.name == "nt", reason="ELF export inspection uses nm")
+def test_only_shared_plugins_export_bundle_data(embedded_consumer):
+    """Embedded bundle symbols stay in their owner; shared plugins retain file inspection."""
+    directory, build, _ = embedded_consumer
+    container = Path((build / "container.txt").read_text())
+    bundle = ROOT / "examples/cubin_plugin/bundle"
+    manifest = json.loads((bundle / "bundle.json").read_text())
+    expected = {"tensoracle_bundle_sha256"}
+    for entry in manifest["entries"]:
+        expected.update((entry["embedded_symbol"], entry["embedded_symbol"] + "_size"))
+    symbols = {
+        line.split()[-1] for line in run("nm", "--defined-only", str(container)).splitlines()
+    }
+    assert expected <= symbols
+    exported = {
+        line.split()[-1] for line in run("nm", "-D", "--defined-only", str(container)).splitlines()
+    }
+    if directory.name.startswith("SHARED-"):
+        assert expected <= exported
+        assert inspect_bundle(bundle, plugin=container) == manifest["bundle_sha256"]
+    else:
+        assert not expected & exported
 
 
 @pytest.mark.gpu

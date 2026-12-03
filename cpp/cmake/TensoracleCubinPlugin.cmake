@@ -48,6 +48,9 @@ function(tensoracle_add_cubin_plugin)
         "${_tensoracle_cpp}/src/cubin_plugin.cpp"
         "${ARG_BUNDLE_ROOT}/bundle.cpp")
     target_compile_features(${ARG_TARGET} PRIVATE cxx_std_17)
+    if(NOT ARG_TYPE STREQUAL "SHARED")
+        target_compile_definitions(${ARG_TARGET} PRIVATE TENSORACLE_EMBEDDED_BUNDLE)
+    endif()
     target_compile_options(${ARG_TARGET} PRIVATE
         $<$<CXX_COMPILER_ID:GNU,Clang>:-Wno-deprecated-declarations>)
     target_include_directories(${ARG_TARGET} PRIVATE

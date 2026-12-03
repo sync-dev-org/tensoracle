@@ -34,6 +34,20 @@ also reach the final target. The plugin helper continues to compile the supplied
 plugin sources, tensoracle's common plugin implementation, and the producer's
 `bundle.cpp`.
 
+For `STATIC` and `OBJECT`, the helper compiles the generated bundle without
+exporting its digest, cubin arrays, or size symbols from the containing library.
+These symbols remain available for linking within the model. `SHARED` plugins
+continue to export the bundle data for file-based inspection.
+
+After upgrading from a producer that exports bundle data unconditionally,
+regenerate `bundle.cpp` with the current producer using the same kernel
+specifications and CUDA tools. Generate into a separate directory, verify that
+`bundle.json` and the cubin files match the existing bundle byte for byte, then
+replace only `bundle.cpp` and rebuild the plugin and its containing library.
+The CMake helper selects the export behavior from `TYPE`; no additional option
+is required. Merely rebuilding an older `bundle.cpp` retains its unconditional
+exports.
+
 ## Register creators already in the process
 
 Include `tensoracle/plugins.hpp`. The model supplies its own creator accessor; it

@@ -38,6 +38,13 @@ manifest = compile_bundle((spec,), Path("bundle"))
 
 Use [bundle inspection](bundle.md) before distributing a plugin, and [the CMake helper](../cpp-python-repositories.md) to build it from the generated bundle. Generation alone does not establish a kernel's numerical correctness, supported shapes, or runtime performance.
 
+The same generated `bundle.cpp` supports shared plugins and
+[plugins embedded in a model library](../embedded-plugins.md). The CMake helper
+keeps bundle symbols private for `TYPE STATIC` and `TYPE OBJECT`, and exports
+them for `TYPE SHARED` and its default. Older generated sources must be
+regenerated to support this selection; existing cubins and manifests can be
+retained after verifying that the regenerated bundle matches their bytes.
+
 ::: tensoracle.producer.KernelSpec
 
 ::: tensoracle.producer.compile_bundle
