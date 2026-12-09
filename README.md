@@ -4,7 +4,7 @@ Build, save, reuse, and execute TensorRT engines through a C++ library embedded 
 
 Engine building, reuse, execution, output comparison, and cubin production do not require torch. Only the optional converter requires `tensoracle[convert]`.
 
-Read the [v2 user guide](https://sync-dev-org.github.io/tensoracle/docs/) and [Migrate from 1.x](https://sync-dev-org.github.io/tensoracle/docs/migration/).
+Read the [v3 user guide](https://sync-dev-org.github.io/tensoracle/docs/) and [Migrate to v3](https://sync-dev-org.github.io/tensoracle/docs/migration/).
 
 ## Terms and workflows
 
@@ -20,7 +20,7 @@ Read the [v2 user guide](https://sync-dev-org.github.io/tensoracle/docs/) and [M
 
 Starting with v2.6.0, each release supplies `cp312-abi3` wheels for Linux x86_64 (`manylinux_2_28`, including WSL2) and Windows x86_64 (`win_amd64`), with the same version. The package currently declares Python 3.12 and 3.13 support. Target GPUs are sm86, sm89, and sm120 with TensorRT 11.2 or later (below 12); fp8 requires sm89 or sm120.
 
-The wheel contains the C++ public headers, shared library (`libtensoracle.so.2` on Linux; `tensoracle-2.dll` and its `tensoracle.lib` import library on Windows), CMake package configuration, and cubin plugin helper sources. Each release also supplies [prebuilt C and C++ SDK archives](https://sync-dev-org.github.io/tensoracle/docs/cpp-sdk/) for both operating systems under the same release tag. TensorRT and the NVIDIA driver are not bundled. Public C++ interfaces and saved engine files remain compatible within a major version.
+The wheel contains the C++ public headers, common and TensorRT shared libraries (`libtensoracle.so.3` and `libtensoracle_tensorrt.so.3` on Linux; `tensoracle-3.dll` and `tensoracle_tensorrt-3.dll` with their import libraries on Windows), CMake package configuration, and cubin plugin helper sources. Each release also supplies [prebuilt C and C++ SDK archives](https://sync-dev-org.github.io/tensoracle/docs/cpp-sdk/) for both operating systems under the same release tag. TensorRT and the NVIDIA driver are not bundled. Public C++ interfaces and saved engine files remain compatible within a major version.
 
 ## Install
 
@@ -34,13 +34,15 @@ pip install tensoracle
 
 Use TensorRT 11.2 or later, below 12, including its builder resources. The wheel is built against TensorRT SDK 11.2.1.2. A full CUDA Toolkit and TensorRT's Python bindings are not required for execution. The host must supply a compatible NVIDIA driver.
 
-On Windows x86_64, install `tensoracle>=2.6.0` and a host TensorRT 11 runtime. Register the directory containing `nvinfer_11.dll` with `os.add_dll_directory` before importing native bindings and keep that registration alive. Import `tensoracle` before a model package's native binding; tensoracle registers its own `cpp/bin` directory. See the [Windows runtime instructions](https://sync-dev-org.github.io/tensoracle/docs/tensorrt-sdk/#windows-x86_64) for complete examples.
+On Windows x86_64, install `tensoracle>=3,<4` and a host TensorRT 11 runtime. Register the directory containing `nvinfer_11.dll` with `os.add_dll_directory` before importing native bindings and keep that registration alive. Import `tensoracle.tensorrt` before a model package's native binding; tensoracle registers its own `cpp/bin` directory. See the [Windows runtime instructions](https://sync-dev-org.github.io/tensoracle/docs/tensorrt-sdk/#windows-x86_64) for complete examples.
 
-If you prefer pip to supply TensorRT, install `pip install 'tensoracle[tensorrt]'`. The extra declares `tensorrt-cu13>=11.2,<12`. On Linux, the wheel checks that extra's `tensorrt_libs` directory before the host loader's normal search for `libnvinfer.so.11`. On Windows, import `tensorrt` before using tensoracle's native utilities or a model binding to establish TensorRT's DLL lookup. Applications that use the host's TensorRT installation depend on `tensoracle` without the extra. See [runtime installation](https://sync-dev-org.github.io/tensoracle/docs/tensorrt-sdk/#install-the-runtime) for verification.
+In v3, `import tensoracle` does not load TensorRT. Output comparison, cubin generation and inspection, cache commands, and checkpoint conversion work without a TensorRT runtime. `import tensoracle.tensorrt` selects the host runtime first and falls back to pip's `tensorrt_libs` only when the host load fails. Inspect it with `tensoracle.tensorrt.tensorrt_runtime()`.
+
+For the pip fallback, install `pip install 'tensoracle[tensorrt]'`. The extra declares `tensorrt-cu13>=11.2,<12`. On Windows, tensoracle keeps the selected TensorRT DLL directory registered and loads its builder resources. Applications using the host runtime depend on `tensoracle` without the extra. See [runtime installation](https://sync-dev-org.github.io/tensoracle/docs/tensorrt-sdk/#install-the-runtime).
 
 ## Build and reopen an engine in C++
 
-Include `tensoracle/builder.hpp` and link `tensoracle::tensoracle` from `find_package(tensoracle 2 CONFIG REQUIRED)`. Locate the wheel's SDK with:
+Include `tensoracle/builder.hpp` and link `tensoracle::tensorrt` from `find_package(tensoracle 3 CONFIG REQUIRED COMPONENTS tensorrt)`. Locate the wheel's SDK with:
 
 ```bash
 python -c 'from importlib.metadata import distribution; print(distribution("tensoracle").locate_file("tensoracle/cpp"))'
@@ -48,12 +50,12 @@ python -c 'from importlib.metadata import distribution; print(distribution("tens
 
 Pass that directory in `CMAKE_PREFIX_PATH`. The model package supplies a callback taking `nvinfer1::INetworkDefinition&` and `const tensoracle::weights_view&`. tensoracle reads declared safetensors and keeps their values alive through the build.
 
-This excerpt follows the [separate consumer wheel](https://github.com/sync-dev-org/tensoracle/tree/main/examples/wheel_consumer). It assumes the example's `build_network` function, four-element float32 `bias.safetensors`, and caller-owned current CUDA context. The [user guide](https://sync-dev-org.github.io/tensoracle/docs/#build-and-reopen-an-engine) shows the callback; the complete example supplies allocation, error handling, and nanobind integration.
+This excerpt follows the [C++ engine-opening guide](https://sync-dev-org.github.io/tensoracle/docs/#build-and-reopen-an-engine). It assumes a `build_network` callback, four-element float32 `bias.safetensors`, and a caller-owned current CUDA context. The guide shows the callback, and the [C++ SDK guide](https://sync-dev-org.github.io/tensoracle/docs/cpp-python-repositories/) explains nanobind integration and linking the model package.
 
 ```cpp
 #include <tensoracle/builder.hpp>
 
-tensoracle::builder_options options;
+tensoracle::tensorrt::builder_options options;
 options.name = "wheel-consumer-add";
 options.graph_version = "1";
 options.weights = {"bias.safetensors"};
@@ -62,12 +64,12 @@ options.io = {{"input", TENSORACLE_FLOAT32, {4}, true},
               {"output", TENSORACLE_FLOAT32, {4}, false}};
 options.workspace_limit = 64 * 1024 * 1024;
 options.optimization_level = 0;
-auto engine = tensoracle::open_engine(options, build_network);
+auto engine = tensoracle::tensorrt::open_engine(options, build_network);
 ```
 
-On a valid cache hit, `tensoracle::open_engine` skips the callback, including after a process restart. Engine identity includes weights, plugin bytes, name, graph version, input profiles, builder optimization level, GPU compatibility properties, OS, CPU architecture, and TensorRT version. Update the graph version when network code changes; use separate names or versions for different precisions. Tensor types in the network determine precision, and TF32 is disabled.
+On a valid cache hit, `tensoracle::tensorrt::open_engine` skips the callback, including after a process restart. Engine identity includes weights, plugin bytes, name, graph version, input profiles, builder optimization level, GPU compatibility properties, OS, CPU architecture, and TensorRT version. Update the graph version when network code changes; use separate names or versions for different precisions. Tensor types in the network determine precision, and TF32 is disabled.
 
-Leave `workspace_limit` unset to use TensorRT's default or supply a positive byte count. It does not enter the cache identity; set `options.force_rebuild = true` to rebuild with a changed limit. Saved files live under `XDG_CACHE_HOME/tensoracle`, or `~/.cache/tensoracle` when unset. The [user guide](https://sync-dev-org.github.io/tensoracle/docs/#save-and-reuse-an-engine) describes integrity checks, errors, and weight digest reuse.
+Leave `workspace_limit` unset to use TensorRT's default or supply a positive byte count. It does not enter the cache identity; set `options.force_rebuild = true` to rebuild with a changed limit. Saved files live under `XDG_CACHE_HOME/tensoracle/v3`, or `~/.cache/tensoracle/v3` when unset. The [user guide](https://sync-dev-org.github.io/tensoracle/docs/#save-and-reuse-an-engine) describes integrity checks, errors, and weight digest reuse.
 
 ## Execute through the model package
 
@@ -86,7 +88,7 @@ tensoracle cache prune --unused-for 30
 tensoracle cache prune --max-size 10GiB --dry-run
 ```
 
-These commands use the same cache directory as the C++ engine opener. They inspect headers and metadata without a GPU, original weights, or plan deserialization. Listing reports conditions, size, recorded time, workspace limit, and known weight paths. Empty files are `building or leftover`; invalid headers, including 1.x engine files, are `unrecognized`. Pruning never deletes either category.
+These commands use the same cache directory as the C++ engine opener. They inspect headers and metadata without a GPU, original weights, or plan deserialization. Listing reports `conditions`, size, recorded time, `metadata.workspace_limit`, and known weight paths. When v2 files remain directly under `tensoracle/`, `legacy` reports their directory, file count, total size, and a notice that v3 does not use them. v3 reads and prunes only `tensoracle/v3/`. Empty files are `building or leftover`; invalid headers are `unrecognized`. Pruning never deletes either category.
 
 An engine file's modification time records its initial save or last successful open. It does not indicate whether inference continues. Failed loads and management commands do not change it. Timestamp write failures do not prevent a successful load; records that could not be written, or predate timestamp recording, may be stale.
 
@@ -96,9 +98,9 @@ Pruning requires exactly one of `--unused-for DAYS` and `--max-size SIZE`. It pr
 
 Install `tensoracle[producer]` to generate sm86, sm89, and sm120 cubins from CUDA C++ source. The C++ producer uses NVRTC, `ptxas >=13.2,<14`, and `cuobjdump` from PyPI CUDA 13.2 wheels, without a GPU or OS-installed CUDA Toolkit. Triton kernels are not accepted. See the [producer API](https://sync-dev-org.github.io/tensoracle/docs/api/producer/) for `KernelSpec` and `compile_bundle`.
 
-Build the native plugin with [the wheel's C++ sources and CMake helpers](https://sync-dev-org.github.io/tensoracle/docs/cpp-python-repositories/) and a separately prepared [TensorRT SDK](https://sync-dev-org.github.io/tensoracle/docs/tensorrt-sdk/). Export TensorRT's `getCreators` and list all required libraries in `tensoracle::builder_options::plugins`. tensoracle inspects and registers them before construction or deserialization and hashes their bytes into the engine identity. Explicit registration is also available through `tensoracle/plugins.hpp`.
+Build the native plugin with [the wheel's C++ sources and CMake helpers](https://sync-dev-org.github.io/tensoracle/docs/cpp-python-repositories/) and a separately prepared [TensorRT SDK](https://sync-dev-org.github.io/tensoracle/docs/tensorrt-sdk/). Embed the plugin in the model module, register its creators with `tensoracle::tensorrt::register_embedded_plugins`, and place the returned handle in `builder_options.embedded_plugins`. The complete containing file's SHA-256 enters the engine identity. v3 removes file-based plugin registration; see [embedded cubin plugins](https://sync-dev-org.github.io/tensoracle/docs/embedded-plugins/).
 
-Package the plugin library and cubin bundle in your model wheel. `tensoracle.bundle.inspect_bundle` and `inspect_wheel` verify the manifest, cubin digests and actual architectures, declared argument ABI, and the plugin's embedded cubins without loading it. The manifest records NVRTC and ptxas versions and kernel source digests. The [plugin guide](https://sync-dev-org.github.io/tensoracle/docs/#build-a-cubin-plugin) describes tensor types, formats, and the common lifecycle helper.
+Package the model binding and cubin bundle in your model wheel. `tensoracle.bundle.inspect_bundle` and `inspect_wheel` verify the manifest, cubin digests and actual architectures, declared argument ABI, and the plugin's embedded cubins without loading it. The manifest records NVRTC and ptxas versions and kernel source digests. The [plugin guide](https://sync-dev-org.github.io/tensoracle/docs/#build-a-cubin-plugin) describes tensor types, formats, and the common lifecycle helper.
 
 Follow the [four-stage optimization workflow](https://sync-dev-org.github.io/tensoracle/docs/optimization/) and [precision guide](https://sync-dev-org.github.io/tensoracle/docs/precision/) when validating a model or plugin.
 

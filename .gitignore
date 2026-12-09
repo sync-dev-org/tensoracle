@@ -1,8 +1,0 @@
-.nf/tmp/
-.nf/logs/
-.venv/
-__pycache__/
-python/src/tensoracle/_version.py
-site/
-build/
-cpp/CMakeUserPresets.json
