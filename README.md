@@ -15,12 +15,12 @@ Read the [v3 user guide](https://sync-dev-org.github.io/tensoracle/docs/) and [M
 | Role | Use | Additional requirements |
 | --- | --- | --- |
 | Inference application | Call the model package's inference binding. | NVIDIA GPU and driver; the model package manages CUDA buffers and streams. |
-| Model package developer | Open and execute engines through tensoracle's C++ SDK, exposing inference through your own binding. | TensorRT 11.2 or later (below 12) headers, CMake 3.26 or later, C++17 compiler, and a binding framework when needed. |
-| Cubin plugin developer | Compile CUDA C++ kernels and package a native plugin with the model. | `tensoracle[producer]`, Conan CUDA headers and TensorRT SDK, PyPI producer tools, CMake, and a C++17 compiler. |
+| Model package developer | Open and execute engines through tensoracle's C++ SDK, exposing inference through your own binding. | TensorRT 11.2 or later (below 12) headers, CMake 3.26 or later, C++20 compiler, and a binding framework when needed. |
+| Cubin plugin developer | Compile CUDA C++ kernels and package a native plugin with the model. | `tensoracle[producer]`, Conan CUDA headers and TensorRT SDK, PyPI producer tools, CMake, and a C++20 compiler. |
 
 Starting with v2.6.0, each release supplies `cp312-abi3` wheels for Linux x86_64 (`manylinux_2_28`, including WSL2) and Windows x86_64 (`win_amd64`), with the same version. The package currently declares Python 3.12 and 3.13 support. Target GPUs are sm86, sm89, and sm120 with TensorRT 11.2 or later (below 12); fp8 requires sm89 or sm120.
 
-The wheel contains the C++ public headers, common and TensorRT shared libraries (`libtensoracle.so.3` and `libtensoracle_tensorrt.so.3` on Linux; `tensoracle-3.dll` and `tensoracle_tensorrt-3.dll` with their import libraries on Windows), CMake package configuration, and cubin plugin helper sources. Each release also supplies [prebuilt C and C++ SDK archives](https://sync-dev-org.github.io/tensoracle/docs/cpp-sdk/) for both operating systems under the same release tag. TensorRT and the NVIDIA driver are not bundled. Public C++ interfaces and saved engine files remain compatible within a major version.
+The wheel contains the Python package and its common and TensorRT shared libraries. On Linux it ships `libtensoracle.so.3` and `libtensoracle_tensorrt.so.3` in `tensoracle/cpp/lib`. On Windows it ships `tensoracle-3.dll` and `tensoracle_tensorrt-3.dll` in `tensoracle/cpp/bin`. C and C++ builds use Conan's tensoracle SDK with the public headers, CMake package configuration, and plugin helpers. Each release supplies the [matching SDK archives](https://sync-dev-org.github.io/tensoracle/docs/cpp-sdk/) for both platforms. The C ABI and saved engine files remain compatible within the same C ABI major version.
 
 ## Install
 
@@ -42,13 +42,7 @@ For the pip fallback, install `pip install 'tensoracle[tensorrt]'`. The extra de
 
 ## Build and reopen an engine in C++
 
-Include `tensoracle/builder.hpp` and link `tensoracle::tensorrt` from `find_package(tensoracle 3 CONFIG REQUIRED COMPONENTS tensorrt)`. Locate the wheel's SDK with:
-
-```bash
-python -c 'from importlib.metadata import distribution; print(distribution("tensoracle").locate_file("tensoracle/cpp"))'
-```
-
-Pass that directory in `CMAKE_PREFIX_PATH`. The model package supplies a callback taking `nvinfer1::INetworkDefinition&` and `const tensoracle::weights_view&`. tensoracle reads declared safetensors and keeps their values alive through the build.
+Use the [Conan SDK](https://sync-dev-org.github.io/tensoracle/docs/cpp-sdk/) for the build. Include `tensoracle/builder.hpp` and link `tensoracle::tensorrt` from `find_package(tensoracle 3 CONFIG REQUIRED COMPONENTS tensorrt)`. The model package supplies a callback taking `nvinfer1::INetworkDefinition&` and `const tensoracle::weights_view&`. tensoracle reads declared safetensors and keeps their values alive through the build.
 
 This excerpt follows the [C++ engine-opening guide](https://sync-dev-org.github.io/tensoracle/docs/#build-and-reopen-an-engine). It assumes a `build_network` callback, four-element float32 `bias.safetensors`, and a caller-owned current CUDA context. The guide shows the callback, and the [C++ SDK guide](https://sync-dev-org.github.io/tensoracle/docs/cpp-python-repositories/) explains nanobind integration and linking the model package.
 
@@ -98,7 +92,7 @@ Pruning requires exactly one of `--unused-for DAYS` and `--max-size SIZE`. It pr
 
 Install `tensoracle[producer]` to generate sm86, sm89, and sm120 cubins from CUDA C++ source. The C++ producer uses NVRTC, `ptxas >=13.2,<14`, and `cuobjdump` from PyPI CUDA 13.2 wheels, without a GPU or OS-installed CUDA Toolkit. Triton kernels are not accepted. See the [producer API](https://sync-dev-org.github.io/tensoracle/docs/api/producer/) for `KernelSpec` and `compile_bundle`.
 
-Build the native plugin with [the wheel's C++ sources and CMake helpers](https://sync-dev-org.github.io/tensoracle/docs/cpp-python-repositories/) and a separately prepared [TensorRT SDK](https://sync-dev-org.github.io/tensoracle/docs/tensorrt-sdk/). Embed the plugin in the model module, register its creators with `tensoracle::tensorrt::register_embedded_plugins`, and place the returned handle in `builder_options.embedded_plugins`. The complete containing file's SHA-256 enters the engine identity. v3 removes file-based plugin registration; see [embedded cubin plugins](https://sync-dev-org.github.io/tensoracle/docs/embedded-plugins/).
+Build the native plugin with [the Conan SDK's C++ sources and CMake helpers](https://sync-dev-org.github.io/tensoracle/docs/cpp-python-repositories/) and a separately prepared [TensorRT SDK](https://sync-dev-org.github.io/tensoracle/docs/tensorrt-sdk/). Embed the plugin in the model module, register its creators with `tensoracle::tensorrt::register_embedded_plugins`, and place the returned handle in `builder_options.embedded_plugins`. The complete containing file's SHA-256 enters the engine identity. v3 removes file-based plugin registration; see [embedded cubin plugins](https://sync-dev-org.github.io/tensoracle/docs/embedded-plugins/).
 
 Package the model binding and cubin bundle in your model wheel. `tensoracle.bundle.inspect_bundle` and `inspect_wheel` verify the manifest, cubin digests and actual architectures, declared argument ABI, and the plugin's embedded cubins without loading it. The manifest records NVRTC and ptxas versions and kernel source digests. The [plugin guide](https://sync-dev-org.github.io/tensoracle/docs/#build-a-cubin-plugin) describes tensor types, formats, and the common lifecycle helper.
 
