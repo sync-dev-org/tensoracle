@@ -15,12 +15,12 @@ Read the [v3 user guide](https://sync-dev-org.github.io/tensoracle/docs/) and [M
 | Role | Use | Additional requirements |
 | --- | --- | --- |
 | Inference application | Call the model package's inference binding. | NVIDIA GPU and driver; the model package manages CUDA buffers and streams. |
-| Model package developer | Open and execute engines through tensoracle's C++ SDK, exposing inference through your own binding. | TensorRT 11.2 or later (below 12) headers, CMake 3.26 or later, C++20 compiler, and a binding framework when needed. |
+| Model package developer | Open and execute engines through tensoracle's C++ SDK, exposing inference through your own binding. | TensorRT 11.2 or later (below 12) headers, CUDA headers, CMake 3.26 or later, C++20 compiler, and a binding framework when needed. |
 | Cubin plugin developer | Compile CUDA C++ kernels and package a native plugin with the model. | `tensoracle[producer]`, Conan CUDA headers and TensorRT SDK, PyPI producer tools, CMake, and a C++20 compiler. |
 
-Starting with v2.6.0, each release supplies `cp312-abi3` wheels for Linux x86_64 (`manylinux_2_28`, including WSL2) and Windows x86_64 (`win_amd64`), with the same version. The package currently declares Python 3.12 and 3.13 support. Target GPUs are sm86, sm89, and sm120 with TensorRT 11.2 or later (below 12); fp8 requires sm89 or sm120.
+Each release supplies `cp312-abi3` wheels for Linux x86_64 (`manylinux_2_28`, including WSL2), Windows x86_64 (`win_amd64`), and macOS 26 or later on arm64 (`macosx_26_0_arm64`), with the same version. The package currently declares Python 3.12 and 3.13 support. The TensorRT backend runs on Linux and Windows with TensorRT 11.2 or later (below 12). Its target GPUs are sm86, sm89, and sm120; fp8 requires sm89 or sm120. The [Core ML backend](https://sync-dev-org.github.io/tensoracle/docs/coreml/) runs on macOS.
 
-The wheel contains the Python package and its common and TensorRT shared libraries. On Linux it ships `libtensoracle.so.3` and `libtensoracle_tensorrt.so.3` in `tensoracle/cpp/lib`. On Windows it ships `tensoracle-3.dll` and `tensoracle_tensorrt-3.dll` in `tensoracle/cpp/bin`. C and C++ builds use Conan's tensoracle SDK with the public headers, CMake package configuration, and plugin helpers. Each release supplies the [matching SDK archives](https://sync-dev-org.github.io/tensoracle/docs/cpp-sdk/) for both platforms. The C ABI and saved engine files remain compatible within the same C ABI major version.
+The wheel contains the Python package, the common shared library, and the platform's backend library. On Linux it ships `libtensoracle.so.3` and `libtensoracle_tensorrt.so.3` in `tensoracle/cpp/lib`. On Windows it ships `tensoracle-3.dll` and `tensoracle_tensorrt-3.dll` in `tensoracle/cpp/bin`. On macOS it ships `libtensoracle.3.dylib` and `libtensoracle_coreml.3.dylib` in `tensoracle/cpp/lib`. C and C++ builds use Conan's tensoracle SDK with the public headers and CMake package configuration, plus the plugin helpers on Linux and Windows. Each release supplies the [matching SDK archives](https://sync-dev-org.github.io/tensoracle/docs/cpp-sdk/) for all three platforms. The C ABI and saved engine files remain compatible within the same C ABI major version.
 
 ## Install
 
@@ -34,7 +34,9 @@ pip install tensoracle
 
 Use TensorRT 11.2 or later, below 12, including its builder resources. The wheel is built against TensorRT SDK 11.2.1.2. A full CUDA Toolkit and TensorRT's Python bindings are not required for execution. The host must supply a compatible NVIDIA driver.
 
-On Windows x86_64, install `tensoracle>=3,<4` and a host TensorRT 11 runtime. Register the directory containing `nvinfer_11.dll` with `os.add_dll_directory` before importing native bindings and keep that registration alive. Import `tensoracle.tensorrt` before a model package's native binding; tensoracle registers its own `cpp/bin` directory. See the [Windows runtime instructions](https://sync-dev-org.github.io/tensoracle/docs/tensorrt-sdk/#windows-x86_64) for complete examples.
+On Windows x86_64, install `tensoracle>=3.2,<4` and a host TensorRT 11 runtime. Register the directory containing `nvinfer_11.dll` with `os.add_dll_directory` before importing native bindings and keep that registration alive. Import `tensoracle.tensorrt` before a model package's native binding; tensoracle registers its own `cpp/bin` directory. See the [Windows runtime instructions](https://sync-dev-org.github.io/tensoracle/docs/tensorrt-sdk/#windows-x86_64) for complete examples.
+
+On macOS 26 or later with Apple silicon, run `pip install tensoracle`. `tensoracle.tensorrt` and the `tensorrt` and `producer` extras apply to Linux and Windows.
 
 In v3, `import tensoracle` does not load TensorRT. Output comparison, cubin generation and inspection, cache commands, and checkpoint conversion work without a TensorRT runtime. `import tensoracle.tensorrt` selects the host runtime first and falls back to pip's `tensorrt_libs` only when the host load fails. Inspect it with `tensoracle.tensorrt.tensorrt_runtime()`.
 
@@ -42,7 +44,7 @@ For the pip fallback, install `pip install 'tensoracle[tensorrt]'`. The extra de
 
 ## Build and reopen an engine in C++
 
-Use the [Conan SDK](https://sync-dev-org.github.io/tensoracle/docs/cpp-sdk/) for the build. Include `tensoracle/builder.hpp` and link `tensoracle::tensorrt` from `find_package(tensoracle 3 CONFIG REQUIRED COMPONENTS tensorrt)`. The model package supplies a callback taking `nvinfer1::INetworkDefinition&` and `const tensoracle::weights_view&`. tensoracle reads declared safetensors and keeps their values alive through the build.
+Use the [Conan SDK](https://sync-dev-org.github.io/tensoracle/docs/cpp-sdk/) for the build. Include `tensoracle/builder.hpp` and link `tensoracle::tensorrt` from `find_package(tensoracle 3.2 CONFIG REQUIRED COMPONENTS tensorrt)`. The target that defines the network also needs the TensorRT and CUDA headers, as the SDK guide's CMake example shows. The model package supplies a callback taking `nvinfer1::INetworkDefinition&` and `const tensoracle::weights_view&`. tensoracle reads declared safetensors and keeps their values alive through the build.
 
 This excerpt follows the [C++ engine-opening guide](https://sync-dev-org.github.io/tensoracle/docs/#build-and-reopen-an-engine). It assumes a `build_network` callback, four-element float32 `bias.safetensors`, and a caller-owned current CUDA context. The guide shows the callback, and the [C++ SDK guide](https://sync-dev-org.github.io/tensoracle/docs/cpp-python-repositories/) explains nanobind integration and linking the model package.
 
@@ -82,7 +84,7 @@ tensoracle cache prune --unused-for 30
 tensoracle cache prune --max-size 10GiB --dry-run
 ```
 
-These commands use the same cache directory as the C++ engine opener. They inspect headers and metadata without a GPU, original weights, or plan deserialization. Listing reports `conditions`, size, recorded time, `metadata.workspace_limit`, and known weight paths. When v2 files remain directly under `tensoracle/`, `legacy` reports their directory, file count, total size, and a notice that v3 does not use them. v3 reads and prunes only `tensoracle/v3/`. Empty files are `building or leftover`; invalid headers are `unrecognized`. Pruning never deletes either category.
+These commands use the same cache directory as the C++ engine opener. They inspect headers and metadata without a GPU, original weights, or plan deserialization. Listing reports `conditions`, size, recorded time, `metadata.workspace_limit`, and known weight paths. When v2 files remain directly under `tensoracle/`, `legacy` reports their directory, file count, total size, and a notice that v3 does not use them. v3 reads and prunes only `tensoracle/v3/`. Empty files and the remains of interrupted saves are `building or leftover`; invalid headers are `unrecognized`. Pruning removes the remains of interrupted saves and keeps empty and unrecognized files.
 
 An engine file's modification time records its initial save or last successful open. It does not indicate whether inference continues. Failed loads and management commands do not change it. Timestamp write failures do not prevent a successful load; records that could not be written, or predate timestamp recording, may be stale.
 
@@ -126,7 +128,7 @@ The input must be a mapping with string keys whose values are tensors or nested 
 
 The optional keyword argument `metadata` accepts a mapping of strings to strings and writes it to the header's `__metadata__`. Both `safetensors.safe_open(...).metadata()` and tensoracle's C++ weights interface read these entries. Metadata keys and values may contain empty strings, Unicode, and embedded NUL characters. Non-mappings and non-string keys or values raise `TypeError`; invalid UTF-8 strings or a complete padded header exceeding 100,000,000 bytes raise `ValueError` before the destination is written. Omitting `metadata` or passing `None` preserves the previous output bytes and writes no user metadata. The model package defines what its metadata means.
 
-The converter loads weights on the CPU with `torch.load(..., weights_only=True)` and rejects checkpoint objects instead of falling back to unrestricted pickle loading. The extra requires torch 2.6 or later, which includes the fix for [CVE-2025-32434](https://github.com/pytorch/pytorch/security/advisories/GHSA-53q9-r3pm-6pq6). Torch is imported only when conversion is called; it is absent from the package's required dependencies and is not imported by engine building or reuse. Calling the converter without torch raises `ImportError` with the installation command for `tensoracle[convert]`.
+The converter loads weights on the CPU with `torch.load(..., weights_only=True)` and rejects checkpoint objects instead of falling back to unrestricted pickle loading. The error includes torch's reason. Some torch versions also reject checkpoints that are not in the zip format, such as those saved before PyTorch 1.6. If you trust such a file, load it with `torch.load(..., weights_only=False)`, save it again with `torch.save`, and convert the new file. The extra requires torch 2.6 or later, which includes the fix for [CVE-2025-32434](https://github.com/pytorch/pytorch/security/advisories/GHSA-53q9-r3pm-6pq6). Torch is imported only when conversion is called; it is absent from the package's required dependencies and is not imported by engine building or reuse. Calling the converter without torch raises `ImportError` with the installation command for `tensoracle[convert]`.
 
 ## Compare output arrays
 
